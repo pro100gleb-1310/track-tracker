@@ -103,6 +103,7 @@ ul.list li{flex-wrap:wrap}
 @media (max-width:400px){header{flex-direction:column;align-items:stretch}.month{margin-left:0;justify-content:space-between}.month b{flex:1}}
 @media (max-width:360px){.del{padding:6px 4px}}
 .lnk{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;text-align:left}
+select.mini{margin-top:6px;padding:6px 8px;font-size:13px;min-height:0;width:auto;max-width:100%}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
 .seg button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:10px;background:transparent;color:var(--muted);cursor:pointer}
 .seg button[aria-checked="true"]{background:var(--accent);color:var(--accent-ink)}
@@ -369,11 +370,13 @@ const ICON={
   ref:'<path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/>',
   pallets:'<path d="M2 8h20M2 14h20M2 20h20M5 8v12M12 8v12M19 8v12M4 4h16"/>',
   drv:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  mytrips:'<path d="M1 16V6h13v10M14 9h4l4 4v3h-8"/><circle cx="6" cy="17" r="2"/><circle cx="18" cy="17" r="2"/>',
+  set:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   pay:'<path d="M3 7h18v13H3zM3 7l3-4h12l3 4M16 13h2"/>'
 };
 function tabs(){
   if(role==="owner")return[["sum","Обзор"],["drv","Водители"],["trips","Ходки"],["fuel","Заправки"],["repairs","Ремонты"],["ref","Справочник"]];
-  if(role==="driver"){const t=[["fuel","Заправка"]];if(ls.get("pallets")==="1")t.push(["pallets","Поддоны"]);t.push(["pay","Заработок"]);return t}
+  if(role==="driver"){const t=[["fuel","Заправка"],["mytrips","Мои ходки"]];if(ls.get("pallets")==="1")t.push(["pallets","Поддоны"]);t.push(["set","Настройки"]);return t}
   return[];
 }
 function drawNav(){
@@ -648,12 +651,14 @@ function vOwnerRef(){
     <form id="drvForm">
       <div class="row">
         <label>Имя<input id="dName" required autocomplete="off" placeholder="Петренко Іван"></label>
+        <label>Закреплённая машина<select id="dTruck">${opts(trucks.filter(t=>t.active!==false),"","— без машины —")}</select></label>
       </div>
       <button class="btn" type="submit">Добавить водителя</button>
     </form>
-    ${drivers.length?`<ul class="list">${drivers.map(d=>`<li class="${d.active===false?"off-li":""}"><div class="li-main"><b>${esc(d.name)}</b>${d.active===false?'<small>отключён</small>':""}${d.active!==false?`<span class="code num">${esc(d.code)}</span>`:""}</div>
+    ${drivers.length?`<ul class="list">${drivers.map(d=>`<li class="${d.active===false?"off-li":""}"><div class="li-main"><b>${esc(d.name)}</b>${d.active===false?'<small>отключён</small>':""}${d.active!==false?`<span class="code num">${esc(d.code)}</span>`:""}
+      <select class="mini" data-drvtruck="${esc(d.id)}" aria-label="Закреплённая машина">${opts(trucks.filter(t=>t.active!==false||t.id===d.truckId),d.truckId||"","— без машины —")}</select></div>
       ${d.active!==false?`<button class="del" data-newcode="${esc(d.id)}">Новый код</button><button class="del" data-toggle="${esc(d.id)}">Отключить</button>`:`<button class="del" data-toggle="${esc(d.id)}">Включить</button>`}</li>`).join("")}</ul>`:""}
-    <p class="note">Код водитель вводит один раз в приложении на своём телефоне. «Новый код» или «Отключить» сразу закрывают доступ старому телефону.</p>
+    <p class="note">Код водитель вводит один раз в приложении на своём телефоне. «Новый код» или «Отключить» сразу закрывают доступ старому телефону. Закреплённая машина у водителя стоит первой и уже выбрана при заправке, но он может выбрать другую.</p>
   </section>
   <section class="card">
     <h2>Машины (${trucks.filter(t=>t.active!==false).length})</h2>
@@ -691,10 +696,16 @@ function vOwnerRef(){
 
 /* ---------- driver views ---------- */
 function myName(){return D.me[0]?D.me[0].name:""}
+function myTruckId(){return D.me[0]&&D.me[0].truckId||""}
+/* Truck picked for fuel/pallets: what the driver tapped in this session, else the assigned truck, else the last one used. */
+let pickTruck="";
+function curPick(){const ok=id=>id&&D.trucks.some(t=>t.id===id&&t.active!==false);
+  if(ok(pickTruck))return pickTruck;if(ok(myTruckId()))return myTruckId();if(ok(ls.get("myTruck")))return ls.get("myTruck");
+  const a=D.trucks.filter(t=>t.active!==false);return a.length===1?a[0].id:""}
 let drvPlace="station";
 function vDrvFuel(){
-  const trucks=D.trucks.filter(t=>t.active!==false).sort(byName);
-  let t0=ls.get("myTruck");if(!trucks.some(t=>t.id===t0))t0=trucks.length===1?trucks[0].id:"";
+  const mine=myTruckId(),trucks=D.trucks.filter(t=>t.active!==false).sort((a,b)=>(b.id===mine)-(a.id===mine)||byName(a,b));
+  const t0=curPick();
   const list=D.fuel.filter(x=>inMonth(x.date)).sort(byDate);
   const L=list.reduce((s,x)=>s+(+x.liters||0),0);
   return`
@@ -702,7 +713,7 @@ function vDrvFuel(){
     <div class="head"><h2>Заправка</h2><span class="note">${esc(myName())}</span></div>
     <form id="fuelForm">
       <span class="lbl">Машина</span>
-      ${trucks.length?`<div class="pick">${trucks.map(t=>`<button type="button" data-mytruck="${esc(t.id)}" aria-pressed="${t.id===t0}"><b>${esc(t.name)}</b><small class="num">${curOdo(t.id)?kmf(curOdo(t.id)):"пробег —"}</small></button>`).join("")}</div>`:`<p class="empty">Машин пока нет. Хозяин добавит их у себя.</p>`}
+      ${trucks.length?`<div class="pick">${trucks.map(t=>`<button type="button" data-mytruck="${esc(t.id)}" aria-pressed="${t.id===t0}"><b>${esc(t.name)}</b><small class="num">${t.id===mine?"моя · ":""}${curOdo(t.id)?kmf(curOdo(t.id)):"пробег —"}</small></button>`).join("")}</div>`:`<p class="empty">Машин пока нет. Хозяин добавит их у себя.</p>`}
       <div class="seg" role="radiogroup" aria-label="Где заправился">
         ${Object.entries(PLACES).map(([k,v])=>`<button type="button" role="radio" aria-checked="${drvPlace===k}" data-place="${k}">${v}</button>`).join("")}
       </div>
@@ -743,7 +754,7 @@ function vDrvPallets(){
     ${list.length?`<ul class="list">${list.map(x=>`<li><div class="li-main"><b class="num">${x.qty} шт.</b><small>${fmtDate(x.date)}${x.note?" · "+esc(x.note):""}</small></div><span class="li-amt num">${uah(x.amount)}</span>${delBtn("pallets",x.id)}</li>`).join("")}</ul>`:`<p class="empty">Записей за этот месяц нет.</p>`}
   </section>`;
 }
-function vDrvPay(){
+function vDrvTrips(){
   const list=D.trips.filter(x=>inMonth(x.date)).sort(byDate);
   const pay=list.reduce((s,x)=>s+(+x.driverPay||0),0);
   return`
@@ -751,13 +762,18 @@ function vDrvPay(){
     <div class="total"><span class="lbl">Мой заработок за ${MONTHS[ym.m].toLowerCase()}</span><span class="big num">${uah(pay)}</span><span class="km num">Ходок: <b>${list.length}</b></span></div>
   </section>
   <section class="card">
-    <h2>Ходки</h2>
+    <h2>Мои ходки за ${MONTHS[ym.m].toLowerCase()}</h2>
     ${list.length?`<ul class="list">${list.map(x=>`<li><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))}</small></div><span class="li-amt num">${uah(x.driverPay)}</span></li>`).join("")}</ul>`:`<p class="empty">Ходок за этот месяц нет. Их записывает хозяин.</p>`}
-  </section>
+    <p class="note">Ходки записывает хозяин. Другие месяцы листайте стрелками вверху.</p>
+  </section>`;
+}
+function vDrvSet(){
+  const t=D.trucks.find(x=>x.id===myTruckId());
+  return`
   <section class="card">
     <h2>Настройки</h2>
     <label class="switch">Учёт поддонов<input type="checkbox" id="optPallets" ${ls.get("pallets")==="1"?"checked":""}></label>
-    <p class="note">Водитель: ${esc(myName()||"—")}</p>
+    <p class="note">Водитель: ${esc(myName()||"—")}${t?" · закреплённая машина: "+esc(t.name):""}</p>
     <div class="row"><button class="btn ghost" data-logout>Выйти (понадобится код)</button></div>
   </section>`;
 }
@@ -770,7 +786,7 @@ function render(){
   const v=$("view");
   const keep={};v.querySelectorAll("input[id]").forEach(i=>{if(i.type!=="date"&&i.type!=="checkbox"&&i.value)keep[i.id]=i.value});
   if(!role){v.innerHTML=vLogin();Object.entries(keep).forEach(([k,x])=>{const i=$(k);if(i)i.value=x});return}
-  const views=role==="owner"?{sum:vOwnerSum,drv:vOwnerDrv,trips:vOwnerTrips,fuel:vOwnerFuel,repairs:vOwnerRepairs,ref:vOwnerRef}:{fuel:vDrvFuel,pallets:vDrvPallets,pay:vDrvPay};
+  const views=role==="owner"?{sum:vOwnerSum,drv:vOwnerDrv,trips:vOwnerTrips,fuel:vOwnerFuel,repairs:vOwnerRepairs,ref:vOwnerRef}:{fuel:vDrvFuel,mytrips:vDrvTrips,pallets:vDrvPallets,set:vDrvSet};
   v.innerHTML=(views[tab]||Object.values(views)[0])();
   Object.entries(keep).forEach(([k,x])=>{const i=$(k);if(i)i.value=x});
   document.querySelectorAll("#navIn button").forEach(b=>{if(b.dataset.tab===tab)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
@@ -787,6 +803,7 @@ view.addEventListener("change",e=>{
   if(t.id==="tTruck"){selTruck=t.value;ls.set("selTruck",selTruck);render()}
   if(t.id==="tDriver"){selDriver=t.value;ls.set("selDriver",selDriver)}
   if(t.id==="rTruck"){selTruck=t.value;ls.set("selTruck",selTruck);const o=$("rOdo");if(o)o.placeholder=curOdo(t.value)?Math.round(curOdo(t.value)):""}
+  if(t.dataset.drvtruck){patch("drivers",t.dataset.drvtruck,{truckId:t.value});toast(t.value?"Машина закреплена: "+truckName(t.value):"Машина откреплена");return}
   if(t.id==="fuelFilter"){fuelFilter=t.value;render()}
   if(t.id==="cardDrv"){cardDrv=t.value;ls.set("cardDrv",cardDrv);drvListeners();render()}
   if(t.id==="cardPer"){cardPer=t.value;ls.set("cardPer",cardPer);drvListeners();render()}
@@ -802,7 +819,7 @@ view.addEventListener("click",async e=>{
     try{await sendPasswordResetEmail(auth,em);toast("Письмо отправлено на "+em)}catch(err){loginErr=errText(err);render()}return}
   if(q("[data-logout]")){const x=q("[data-logout]");if(!x.classList.contains("armed")){x.classList.add("armed");x.textContent="Точно выйти?";return}logout();return}
   if(b=q("[data-place]")){drvPlace=b.dataset.place;document.querySelectorAll("[data-place]").forEach(x=>x.setAttribute("aria-checked",String(x===b)));return}
-  if(b=q("[data-mytruck]")){ls.set("myTruck",b.dataset.mytruck);document.querySelectorAll("[data-mytruck]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));const o=$("fOdo");const c=curOdo(b.dataset.mytruck);if(o)o.placeholder=c?Math.round(c):"";return}
+  if(b=q("[data-mytruck]")){pickTruck=b.dataset.mytruck;ls.set("myTruck",b.dataset.mytruck);document.querySelectorAll("[data-mytruck]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));const o=$("fOdo");const c=curOdo(b.dataset.mytruck);if(o)o.placeholder=c?Math.round(c):"";return}
   if(b=q("[data-opendrv]")){cardDrv=b.dataset.opendrv;ls.set("cardDrv",cardDrv);tab="drv";ls.set("tab."+role,tab);drvListeners();render();window.scrollTo(0,0);return}
   if(b=q("[data-route]")){
     const r=D.routes.find(x=>x.id===b.dataset.route);if(!r)return;
@@ -844,7 +861,7 @@ view.addEventListener("submit",e=>{
   if(f.id==="drvForm"){
     const name=val("dName");if(!name){toast("Укажите имя");return}
     const id=doc(collection(db,"drivers")).id,code=newCode();
-    const w=writeBatch(db);w.set(doc(db,"drivers",id),{name,code,active:true,createdAt:Date.now()});w.set(doc(db,"codes",code),{driverId:id});track(w.commit());
+    const w=writeBatch(db);w.set(doc(db,"drivers",id),{name,code,active:true,truckId:val("dTruck"),createdAt:Date.now()});w.set(doc(db,"codes",code),{driverId:id});track(w.commit());
     clear("dName","dRate");toast("Водитель добавлен. Код: "+code);return;
   }
   if(f.id==="truckForm"){
@@ -879,7 +896,7 @@ view.addEventListener("submit",e=>{
     clear("rOdo","rCost","rWhat");f.querySelectorAll('input[name="rSvc"]').forEach(x=>x.checked=false);toast("Ремонт записан");return;
   }
   if(f.id==="fuelForm"){
-    const truckId=ls.get("myTruck"),liters=num(val("fL")),odo=num(val("fOdo")),date=val("fDate")||today();
+    const truckId=curPick(),liters=num(val("fL")),odo=num(val("fOdo")),date=val("fDate")||today();
     if(!truckId||!D.trucks.some(t=>t.id===truckId)){toast("Выберите машину");return}
     if(!(liters>0)){toast("Укажите литры числом");return}
     if(!(odo>0)){toast("Укажите пробег");return}
@@ -892,7 +909,7 @@ view.addEventListener("submit",e=>{
   if(f.id==="palForm"){
     const qty=num(val("pQty")),amount=num(val("pAmt")),date=val("pDate")||today(),note=val("pNote");
     if(!(qty>0)||!(amount>=0)){toast("Укажите количество и сумму числом");return}
-    put("pallets",{driverId:myDriver,truckId:ls.get("myTruck")||"",qty,amount,date,ym:ymOf(date),note});clear("pQty","pAmt","pNote");toast("Записано");return;
+    put("pallets",{driverId:myDriver,truckId:curPick(),qty,amount,date,ym:ymOf(date),note});clear("pQty","pAmt","pNote");toast("Записано");return;
   }
 });
 
