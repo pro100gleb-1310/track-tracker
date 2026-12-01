@@ -104,6 +104,12 @@ ul.list li{flex-wrap:wrap}
 @media (max-width:360px){.del{padding:6px 4px}}
 .lnk{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;text-align:left}
 select.mini{margin-top:6px;padding:6px 8px;font-size:13px;min-height:0;width:auto;max-width:100%}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.chip{display:inline-flex;align-items:center;gap:2px;background:var(--accent-soft);border-radius:999px;padding:2px 4px 2px 10px;font-size:13px;font-weight:600}
+.chip button{border:0;background:transparent;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:50%}
+.chips select.mini{margin-top:0}
+@media (max-width:520px){body.owner nav .in{gap:0}body.owner nav button{font-size:10px;letter-spacing:-.2px;padding:7px 0}body.owner nav button svg{width:20px;height:20px}}
+.card.narrow{max-width:720px;width:100%;justify-self:center}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
 .seg button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:10px;background:transparent;color:var(--muted);cursor:pointer}
 .seg button[aria-checked="true"]{background:var(--accent);color:var(--accent-ink)}
@@ -369,13 +375,14 @@ const ICON={
   repairs:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
   ref:'<path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/>',
   pallets:'<path d="M2 8h20M2 14h20M2 20h20M5 8v12M12 8v12M19 8v12M4 4h16"/>',
+  trucks:'<rect x="3" y="6" width="18" height="11" rx="2"/><path d="M3 11h18"/><circle cx="7.5" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/>',
   drv:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   mytrips:'<path d="M1 16V6h13v10M14 9h4l4 4v3h-8"/><circle cx="6" cy="17" r="2"/><circle cx="18" cy="17" r="2"/>',
   set:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   pay:'<path d="M3 7h18v13H3zM3 7l3-4h12l3 4M16 13h2"/>'
 };
 function tabs(){
-  if(role==="owner")return[["sum","Обзор"],["drv","Водители"],["trips","Ходки"],["fuel","Заправки"],["repairs","Ремонты"],["ref","Справочник"]];
+  if(role==="owner")return[["sum","Обзор"],["drv","Водители"],["trucks","Машины"],["trips","Ходки"],["fuel","Заправки"],["repairs","Ремонты"],["ref","Справочник"]];
   if(role==="driver"){const t=[["fuel","Заправка"],["mytrips","Мои ходки"]];if(ls.get("pallets")==="1")t.push(["pallets","Поддоны"]);t.push(["set","Настройки"]);return t}
   return[];
 }
@@ -643,6 +650,30 @@ function routeSummary(r){
   const base=filled(r.price)?`${uah(r.price)} · водителю ${uah(r.driverPay)}`:"общей цены нет";
   return base+(own.length?` · своя цена у ${own.length} ${plural(own.length,"машины","машин","машин")}: ${own.map(id=>esc(truckName(id))+" "+uah(r.prices[id].price)+"/"+uah(r.prices[id].pay)).join(", ")}`:"");
 }
+function vOwnerTrucks(){
+  const trucks=[...D.trucks].sort((a,b)=>(a.active===false)-(b.active===false)||byName(a,b)),drivers=D.drivers.filter(d=>d.active!==false).sort(byName);
+  return`
+  <section class="card wide">
+    <h2>Добавить машину</h2>
+    <form id="truckForm">
+      <div class="row">
+        <label>Название или номер<input id="kName" required autocomplete="off" placeholder="DAF AA 1234 KX"></label>
+        <label>Пробег сейчас, км<input id="kOdo" inputmode="numeric" placeholder="необязательно"></label>
+        <label>Водитель<select id="kDriver">${opts(drivers,"","— без водителя —")}</select></label>
+      </div>
+      <button class="btn" type="submit">Добавить машину</button>
+    </form>
+  </section>
+  <section class="card wide">
+    <h2>Машины (${trucks.filter(t=>t.active!==false).length})</h2>
+    ${trucks.length?`<ul class="list">${trucks.map(t=>{const on=D.drivers.filter(d=>d.truckId===t.id&&d.active!==false).sort(byName),free=drivers.filter(d=>d.truckId!==t.id);
+      return`<li class="tli ${t.active===false?"off-li":""}"><div class="li-main"><b>${esc(t.name)}</b><small class="num">${curOdo(t.id)?kmf(curOdo(t.id)):"пробег неизвестен"}${t.active===false?" · списана":""}</small>
+        ${t.active!==false?`<div class="chips">${on.map(d=>`<span class="chip">${esc(d.name)}<button type="button" data-unassign="${esc(d.id)}" aria-label="Открепить ${esc(d.name)}">×</button></span>`).join("")}
+        ${free.length?`<select class="mini" data-assign="${esc(t.id)}" aria-label="Закрепить водителя">${opts(free.map(d=>({id:d.id,name:d.name+(d.truckId?" (сейчас "+truckName(d.truckId)+")":"")})),"","+ закрепить водителя")}</select>`:""}</div>`:""}</div>
+        <button class="del" data-truckoff="${esc(t.id)}">${t.active===false?"Вернуть":"Списать"}</button></li>`}).join("")}</ul>`:`<p class="empty">Машин пока нет.</p>`}
+    <p class="note">Закреплённая машина у водителя стоит первой и уже выбрана при заправке, но он может выбрать другую. За одной машиной можно закрепить несколько водителей, у водителя закреплена одна машина.</p>
+  </section>`;
+}
 function vOwnerRef(){
   const trucks=[...D.trucks].sort(byName),drivers=[...D.drivers].sort(byName),routes=[...D.routes].sort(byName),svcs=[...D.services].sort(byName);
   return`
@@ -651,25 +682,12 @@ function vOwnerRef(){
     <form id="drvForm">
       <div class="row">
         <label>Имя<input id="dName" required autocomplete="off" placeholder="Петренко Іван"></label>
-        <label>Закреплённая машина<select id="dTruck">${opts(trucks.filter(t=>t.active!==false),"","— без машины —")}</select></label>
       </div>
       <button class="btn" type="submit">Добавить водителя</button>
     </form>
-    ${drivers.length?`<ul class="list">${drivers.map(d=>`<li class="${d.active===false?"off-li":""}"><div class="li-main"><b>${esc(d.name)}</b>${d.active===false?'<small>отключён</small>':""}${d.active!==false?`<span class="code num">${esc(d.code)}</span>`:""}
-      <select class="mini" data-drvtruck="${esc(d.id)}" aria-label="Закреплённая машина">${opts(trucks.filter(t=>t.active!==false||t.id===d.truckId),d.truckId||"","— без машины —")}</select></div>
+    ${drivers.length?`<ul class="list">${drivers.map(d=>`<li class="${d.active===false?"off-li":""}"><div class="li-main"><b>${esc(d.name)}</b>${d.active===false?'<small>отключён</small>':""}${d.active!==false?`<span class="code num">${esc(d.code)}</span>`:""}${d.truckId?`<small>машина: ${esc(truckName(d.truckId))}</small>`:""}</div>
       ${d.active!==false?`<button class="del" data-newcode="${esc(d.id)}">Новый код</button><button class="del" data-toggle="${esc(d.id)}">Отключить</button>`:`<button class="del" data-toggle="${esc(d.id)}">Включить</button>`}</li>`).join("")}</ul>`:""}
-    <p class="note">Код водитель вводит один раз в приложении на своём телефоне. «Новый код» или «Отключить» сразу закрывают доступ старому телефону. Закреплённая машина у водителя стоит первой и уже выбрана при заправке, но он может выбрать другую.</p>
-  </section>
-  <section class="card">
-    <h2>Машины (${trucks.filter(t=>t.active!==false).length})</h2>
-    <form id="truckForm">
-      <div class="row">
-        <label>Название или номер<input id="kName" required autocomplete="off" placeholder="DAF AA 1234 KX"></label>
-        <label>Пробег сейчас, км<input id="kOdo" inputmode="numeric" placeholder="необязательно"></label>
-      </div>
-      <button class="btn" type="submit">Добавить машину</button>
-    </form>
-    ${trucks.length?`<ul class="list">${trucks.map(t=>`<li class="${t.active===false?"off-li":""}"><div class="li-main"><b>${esc(t.name)}</b><small class="num">${curOdo(t.id)?kmf(curOdo(t.id)):"пробег неизвестен"}${t.active===false?" · списана":""}</small></div><button class="del" data-truckoff="${esc(t.id)}">${t.active===false?"Вернуть":"Списать"}</button></li>`).join("")}</ul>`:""}
+    <p class="note">Код водитель вводит один раз в приложении на своём телефоне. «Новый код» или «Отключить» сразу закрывают доступ старому телефону. Закрепить машину за водителем можно во вкладке «Машины».</p>
   </section>
   <section class="card">
     <h2>Маршруты (${routes.length})</h2>
@@ -713,7 +731,7 @@ function vDrvFuel(){
     <div class="head"><h2>Заправка</h2><span class="note">${esc(myName())}</span></div>
     <form id="fuelForm">
       <span class="lbl">Машина</span>
-      ${trucks.length?`<div class="pick">${trucks.map(t=>`<button type="button" data-mytruck="${esc(t.id)}" aria-pressed="${t.id===t0}"><b>${esc(t.name)}</b><small class="num">${t.id===mine?"моя · ":""}${curOdo(t.id)?kmf(curOdo(t.id)):"пробег —"}</small></button>`).join("")}</div>`:`<p class="empty">Машин пока нет. Хозяин добавит их у себя.</p>`}
+      ${trucks.length?`<select id="fTruck" aria-label="Машина">${t0?"":`<option value="">— выберите машину —</option>`}${trucks.map(t=>`<option value="${esc(t.id)}"${t.id===t0?" selected":""}>${esc(t.name)}${t.id===mine?" — моя":""}${curOdo(t.id)?" · "+kmf(curOdo(t.id)):""}</option>`).join("")}</select>`:`<p class="empty">Машин пока нет. Хозяин добавит их у себя.</p>`}
       <div class="seg" role="radiogroup" aria-label="Где заправился">
         ${Object.entries(PLACES).map(([k,v])=>`<button type="button" role="radio" aria-checked="${drvPlace===k}" data-place="${k}">${v}</button>`).join("")}
       </div>
@@ -758,11 +776,8 @@ function vDrvTrips(){
   const list=D.trips.filter(x=>inMonth(x.date)).sort(byDate);
   const pay=list.reduce((s,x)=>s+(+x.driverPay||0),0);
   return`
-  <section class="card">
-    <div class="total"><span class="lbl">Мой заработок за ${MONTHS[ym.m].toLowerCase()}</span><span class="big num">${uah(pay)}</span><span class="km num">Ходок: <b>${list.length}</b></span></div>
-  </section>
-  <section class="card">
-    <h2>Мои ходки за ${MONTHS[ym.m].toLowerCase()}</h2>
+  <section class="card wide narrow">
+    <div class="head"><h2>Мои ходки за ${MONTHS[ym.m].toLowerCase()} · ${list.length}</h2><span class="li-amt num">${uah(pay)}</span></div>
     ${list.length?`<ul class="list">${list.map(x=>`<li><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))}</small></div><span class="li-amt num">${uah(x.driverPay)}</span></li>`).join("")}</ul>`:`<p class="empty">Ходок за этот месяц нет. Их записывает хозяин.</p>`}
     <p class="note">Ходки записывает хозяин. Другие месяцы листайте стрелками вверху.</p>
   </section>`;
@@ -786,7 +801,7 @@ function render(){
   const v=$("view");
   const keep={};v.querySelectorAll("input[id]").forEach(i=>{if(i.type!=="date"&&i.type!=="checkbox"&&i.value)keep[i.id]=i.value});
   if(!role){v.innerHTML=vLogin();Object.entries(keep).forEach(([k,x])=>{const i=$(k);if(i)i.value=x});return}
-  const views=role==="owner"?{sum:vOwnerSum,drv:vOwnerDrv,trips:vOwnerTrips,fuel:vOwnerFuel,repairs:vOwnerRepairs,ref:vOwnerRef}:{fuel:vDrvFuel,mytrips:vDrvTrips,pallets:vDrvPallets,set:vDrvSet};
+  const views=role==="owner"?{sum:vOwnerSum,drv:vOwnerDrv,trucks:vOwnerTrucks,trips:vOwnerTrips,fuel:vOwnerFuel,repairs:vOwnerRepairs,ref:vOwnerRef}:{fuel:vDrvFuel,mytrips:vDrvTrips,pallets:vDrvPallets,set:vDrvSet};
   v.innerHTML=(views[tab]||Object.values(views)[0])();
   Object.entries(keep).forEach(([k,x])=>{const i=$(k);if(i)i.value=x});
   document.querySelectorAll("#navIn button").forEach(b=>{if(b.dataset.tab===tab)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
@@ -803,7 +818,8 @@ view.addEventListener("change",e=>{
   if(t.id==="tTruck"){selTruck=t.value;ls.set("selTruck",selTruck);render()}
   if(t.id==="tDriver"){selDriver=t.value;ls.set("selDriver",selDriver)}
   if(t.id==="rTruck"){selTruck=t.value;ls.set("selTruck",selTruck);const o=$("rOdo");if(o)o.placeholder=curOdo(t.value)?Math.round(curOdo(t.value)):""}
-  if(t.dataset.drvtruck){patch("drivers",t.dataset.drvtruck,{truckId:t.value});toast(t.value?"Машина закреплена: "+truckName(t.value):"Машина откреплена");return}
+  if(t.dataset.assign&&t.value){patch("drivers",t.value,{truckId:t.dataset.assign});toast(driverName(t.value)+" закреплён за "+truckName(t.dataset.assign));return}
+  if(t.id==="fTruck"){pickTruck=t.value;ls.set("myTruck",t.value);const o=$("fOdo");const c=curOdo(t.value);if(o)o.placeholder=c?Math.round(c):"";return}
   if(t.id==="fuelFilter"){fuelFilter=t.value;render()}
   if(t.id==="cardDrv"){cardDrv=t.value;ls.set("cardDrv",cardDrv);drvListeners();render()}
   if(t.id==="cardPer"){cardPer=t.value;ls.set("cardPer",cardPer);drvListeners();render()}
@@ -819,7 +835,6 @@ view.addEventListener("click",async e=>{
     try{await sendPasswordResetEmail(auth,em);toast("Письмо отправлено на "+em)}catch(err){loginErr=errText(err);render()}return}
   if(q("[data-logout]")){const x=q("[data-logout]");if(!x.classList.contains("armed")){x.classList.add("armed");x.textContent="Точно выйти?";return}logout();return}
   if(b=q("[data-place]")){drvPlace=b.dataset.place;document.querySelectorAll("[data-place]").forEach(x=>x.setAttribute("aria-checked",String(x===b)));return}
-  if(b=q("[data-mytruck]")){pickTruck=b.dataset.mytruck;ls.set("myTruck",b.dataset.mytruck);document.querySelectorAll("[data-mytruck]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));const o=$("fOdo");const c=curOdo(b.dataset.mytruck);if(o)o.placeholder=c?Math.round(c):"";return}
   if(b=q("[data-opendrv]")){cardDrv=b.dataset.opendrv;ls.set("cardDrv",cardDrv);tab="drv";ls.set("tab."+role,tab);drvListeners();render();window.scrollTo(0,0);return}
   if(b=q("[data-route]")){
     const r=D.routes.find(x=>x.id===b.dataset.route);if(!r)return;
@@ -849,6 +864,7 @@ view.addEventListener("click",async e=>{
     else{const code=newCode();const w=writeBatch(db);w.set(doc(db,"codes",code),{driverId:d.id});w.update(doc(db,"drivers",d.id),{active:true,code});track(w.commit());toast(d.name+" включён, код "+code)}
     return;
   }
+  if(b=q("[data-unassign]")){patch("drivers",b.dataset.unassign,{truckId:""});toast(driverName(b.dataset.unassign)+" откреплён");return}
   if(b=q("[data-truckoff]")){const t=D.trucks.find(x=>x.id===b.dataset.truckoff);if(t)patch("trucks",t.id,{active:t.active===false});return}
 });
 const CODE_ABC="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -861,12 +877,13 @@ view.addEventListener("submit",e=>{
   if(f.id==="drvForm"){
     const name=val("dName");if(!name){toast("Укажите имя");return}
     const id=doc(collection(db,"drivers")).id,code=newCode();
-    const w=writeBatch(db);w.set(doc(db,"drivers",id),{name,code,active:true,truckId:val("dTruck"),createdAt:Date.now()});w.set(doc(db,"codes",code),{driverId:id});track(w.commit());
+    const w=writeBatch(db);w.set(doc(db,"drivers",id),{name,code,active:true,truckId:"",createdAt:Date.now()});w.set(doc(db,"codes",code),{driverId:id});track(w.commit());
     clear("dName","dRate");toast("Водитель добавлен. Код: "+code);return;
   }
   if(f.id==="truckForm"){
     const name=val("kName"),o=num(val("kOdo"));if(!name){toast("Укажите название");return}
     const id=put("trucks",{name,active:true});if(o>0)track(setDoc(doc(db,"odo",id),{odo:o,date:today(),at:Date.now()}));
+    const dr=val("kDriver");if(dr)patch("drivers",dr,{truckId:id});
     clear("kName","kOdo");toast("Машина добавлена");return;
   }
   if(f.id==="routeForm"){
