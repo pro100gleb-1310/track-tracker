@@ -143,6 +143,11 @@ nav .in{grid-template-columns:repeat(var(--tabs,4),1fr)}
 .login{max-width:440px;margin:24px auto 0;width:100%}
 .err{color:var(--bad);font-size:14px}
 .off-li{opacity:.55}
+.ptab{width:100%;border-collapse:collapse;font-size:14px}
+.ptab th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:0 6px 6px 0}
+.ptab td{padding:4px 6px 4px 0;font-weight:600}
+.ptab td:first-child{min-width:110px}
+.ptab input{padding:8px 10px;min-width:90px}
 .switch{flex-direction:row!important;align-items:center;justify-content:space-between;gap:12px;color:var(--fg)!important;font-size:15px!important}
 .switch input{width:22px;height:22px;accent-color:var(--accent)}
 @media (min-width:900px){
@@ -270,6 +275,14 @@ function startListeners(){
 }
 
 /* ---------- derived numbers ---------- */
+/* Route price for a truck: the truck's own row if filled, otherwise the route's "all trucks" price; null when neither is set. */
+const filled=v=>v!=null&&v!=="";
+function rp(r,truckId){
+  const o=(r.prices||{})[truckId];
+  if(o&&filled(o.price))return{price:+o.price||0,pay:+o.pay||0};
+  if(filled(r.price))return{price:+r.price||0,pay:+r.driverPay||0};
+  return null;
+}
 const truckName=id=>{const t=D.trucks.find(x=>x.id===id);return t?t.name:"—"};
 const driverName=id=>{const t=D.drivers.find(x=>x.id===id);return t?t.name:"—"};
 function curOdo(truckId){
@@ -486,7 +499,7 @@ function vOwnerTrips(){
       <label>Водитель<select id="tDriver">${opts(drivers,selDriver,"— водитель —")}</select></label>
       <label>Дата<input type="date" id="tripDate" value="${today()}"></label>
     </div>
-    ${routes.length?`<div class="routes">${routes.map(r=>`<button class="rbtn" data-route="${esc(r.id)}"><b>${esc(r.name)}</b><span class="num">${uah(r.price)} · водителю ${uah(r.driverPay)}</span></button>`).join("")}</div>`:`<p class="empty">Маршрутов нет. Добавьте их в «Справочнике».</p>`}`
+    ${routes.length?`<div class="routes">${routes.map(r=>{const p=selTruck?rp(r,selTruck):null;return`<button class="rbtn" data-route="${esc(r.id)}"${selTruck&&!p?" disabled style=\"opacity:.5\"":""}><b>${esc(r.name)}</b><span class="num">${!selTruck?"выберите машину":p?uah(p.price)+" · водителю "+uah(p.pay):"нет цены для этой машины"}</span></button>`}).join("")}</div>`:`<p class="empty">Маршрутов нет. Добавьте их в «Справочнике».</p>`}`
     :`<p class="empty">Сначала добавьте в «Справочнике» машины и водителей.</p>`}
   </section>
   <section class="card">
@@ -544,7 +557,26 @@ function vOwnerRepairs(){
   ${svcs.length&&trucks.length?`<section class="card wide"><h2>ТО по всем машинам</h2><div class="tscroll"><table class="rtab num"><thead><tr><th>Машина</th><th>Пробег</th>${svcs.map(s=>`<th>${esc(s.name)}</th>`).join("")}</tr></thead><tbody>${trucks.map(t=>`<tr><td>${esc(t.name)}</td><td>${curOdo(t.id)?kmf(curOdo(t.id)):"—"}</td>${svcs.map(s=>{const st=svcStatus(t.id,s);return`<td>${st.state==="none"?'<span class="pill">нет отметки</span>':`<span class="pill ${st.state}">${st.left<0?"−"+kmf(-st.left):kmf(st.left)}</span><small>на ${kmf(st.next)}</small>`}</td>`}).join("")}</tr>`).join("")}</tbody></table></div><p class="note">Сколько км осталось до следующего ТО. Красное — просрочено, жёлтое — пора записываться.</p></section>`:""}`;
 }
 
-let shownCode=null;
+let shownCode=null,editRoute=null;
+/* Route form: one name, an optional "all trucks" price, and a price row per truck (empty = use the "all trucks" price). */
+function routeForm(trucks){
+  const e=editRoute&&D.routes.find(x=>x.id===editRoute);
+  const v=x=>filled(x)?esc(x):"";
+  const act=trucks.filter(t=>t.active!==false);
+  const row=(label,idp,idq,p,q,ph)=>`<tr><td>${label}</td><td><input id="${idp}" inputmode="decimal" value="${v(p)}" placeholder="${ph}" aria-label="${esc(label)}: стоимость"></td><td><input id="${idq}" inputmode="decimal" value="${v(q)}" placeholder="${ph}" aria-label="${esc(label)}: водителю"></td></tr>`;
+  return`<label>Маршрут<input id="rtName" required placeholder="Київ — Житомир" autocomplete="off" value="${e?esc(e.name):""}"></label>
+    <div class="tscroll"><table class="ptab"><thead><tr><th>Машина</th><th>Стоимость, грн</th><th>Водителю, грн</th></tr></thead><tbody>
+    ${row("Для всех машин","rtPrice","rtPay",e&&e.price,e&&e.driverPay,"")}
+    ${act.map(t=>{const o=e&&(e.prices||{})[t.id]||{};return row(t.name,"rp_"+t.id,"rq_"+t.id,o.price,o.pay,"как для всех")}).join("")}
+    </tbody></table></div>
+    <p class="note">Заполните «Для всех машин», а у машины пишите цену, только если она другая. Если «Для всех» пусто, маршрут доступен только машинам со своей ценой.</p>
+    <div class="row"><button class="btn" type="submit" style="flex:1">${e?"Сохранить «"+esc(e.name)+"»":"Добавить маршрут"}</button>${e?'<button class="btn ghost" type="button" data-canceledit>Отмена</button>':""}</div>`;
+}
+function routeSummary(r){
+  const own=Object.keys(r.prices||{}).filter(id=>filled(r.prices[id].price)&&D.trucks.some(t=>t.id===id));
+  const base=filled(r.price)?`${uah(r.price)} · водителю ${uah(r.driverPay)}`:"общей цены нет";
+  return base+(own.length?` · своя цена у ${own.length} ${plural(own.length,"машины","машин","машин")}: ${own.map(id=>esc(truckName(id))+" "+uah(r.prices[id].price)+"/"+uah(r.prices[id].pay)).join(", ")}`:"");
+}
 function vOwnerRef(){
   const trucks=[...D.trucks].sort(byName),drivers=[...D.drivers].sort(byName),routes=[...D.routes].sort(byName),svcs=[...D.services].sort(byName);
   return`
@@ -573,15 +605,8 @@ function vOwnerRef(){
   </section>
   <section class="card">
     <h2>Маршруты (${routes.length})</h2>
-    <form id="routeForm">
-      <div class="row">
-        <label>Маршрут<input id="rtName" required placeholder="Київ — Житомир" autocomplete="off"></label>
-        <label>Стоимость, грн<input id="rtPrice" required inputmode="decimal" placeholder="8000"></label>
-        <label>Водителю, грн<input id="rtPay" required inputmode="decimal" placeholder="1500"></label>
-      </div>
-      <button class="btn" type="submit">Добавить маршрут</button>
-    </form>
-    ${routes.length?`<ul class="list">${routes.map(r=>`<li><div class="li-main"><b>${esc(r.name)}</b><small class="num">${uah(r.price)} · водителю ${uah(r.driverPay)}</small></div><button class="del" data-editroute="${esc(r.id)}">Изменить</button>${delBtn("routes",r.id)}</li>`).join("")}</ul>`:""}
+    <form id="routeForm">${routeForm(trucks)}</form>
+    ${routes.length?`<ul class="list">${routes.map(r=>`<li><div class="li-main"><b>${esc(r.name)}</b><small class="num">${routeSummary(r)}</small></div><button class="del" data-editroute="${esc(r.id)}">Изменить</button>${delBtn("routes",r.id)}</li>`).join("")}</ul>`:""}
   </section>
   <section class="card">
     <h2>Виды ТО (${svcs.length})</h2>
@@ -695,7 +720,7 @@ $("mPrev").onclick=()=>shiftMonth(-1);$("mNext").onclick=()=>shiftMonth(1);
 const view=$("view");
 view.addEventListener("change",e=>{
   const t=e.target;
-  if(t.id==="tTruck"){selTruck=t.value;ls.set("selTruck",selTruck)}
+  if(t.id==="tTruck"){selTruck=t.value;ls.set("selTruck",selTruck);render()}
   if(t.id==="tDriver"){selDriver=t.value;ls.set("selDriver",selDriver)}
   if(t.id==="rTruck"){selTruck=t.value;ls.set("selTruck",selTruck);const o=$("rOdo");if(o)o.placeholder=curOdo(t.value)?Math.round(curOdo(t.value)):""}
   if(t.id==="fuelFilter"){fuelFilter=t.value;render()}
@@ -715,7 +740,8 @@ view.addEventListener("click",async e=>{
     const r=D.routes.find(x=>x.id===b.dataset.route);if(!r)return;
     const truckId=val("tTruck"),driverId=val("tDriver"),date=val("tripDate")||today();
     if(!truckId||!driverId){toast("Выберите машину и водителя");return}
-    put("trips",{date,ym:ymOf(date),truckId,driverId,routeId:r.id,routeName:r.name,price:+r.price,driverPay:+r.driverPay||0});
+    const pr=rp(r,truckId);if(!pr){toast("Для этой машины у маршрута нет цены. Задайте её в «Справочнике»");return}
+    put("trips",{date,ym:ymOf(date),truckId,driverId,routeId:r.id,routeName:r.name,price:pr.price,driverPay:pr.pay});
     b.classList.add("flash");setTimeout(()=>b.classList.remove("flash"),400);
     toast("Записано: "+r.name+" · "+driverName(driverId)+", "+fmtDate(date));return;
   }
@@ -723,13 +749,8 @@ view.addEventListener("click",async e=>{
     if(!b.classList.contains("armed")){document.querySelectorAll(".del.armed").forEach(x=>{x.classList.remove("armed");x.textContent="Удалить"});b.classList.add("armed");b.textContent="Точно?";setTimeout(()=>{if(b.isConnected){b.classList.remove("armed");b.textContent="Удалить"}},3000);return}
     del(b.dataset.del,b.dataset.id);toast("Удалено");return;
   }
-  if(b=q("[data-editroute]")){
-    const id=b.dataset.editroute,x=D.routes.find(y=>y.id===id);if(!x)return;
-    const li=b.closest("li");li.innerHTML=`<div class="li-main"><b>${esc(x.name)}</b><small>стоимость · водителю</small></div><input id="ep_${esc(id)}" inputmode="decimal" value="${esc(x.price)}" aria-label="Стоимость" style="max-width:110px"><input id="eq_${esc(id)}" inputmode="decimal" value="${esc(x.driverPay??"")}" aria-label="Водителю" style="max-width:110px"><button class="del" data-saveroute="${esc(id)}">Сохранить</button>`;
-    li.querySelector("input").focus();return;
-  }
-  if(b=q("[data-saveroute]")){const id=b.dataset.saveroute,v=num(val("ep_"+id)),w=num(val("eq_"+id));if(!(v>=0)||!(w>=0)){toast("Введите суммы числом");return}
-    patch("routes",id,{price:v,driverPay:w});document.activeElement&&document.activeElement.blur();toast("Сохранено. Уже записанные ходки не меняются");render();return}
+  if(b=q("[data-editroute]")){editRoute=b.dataset.editroute;render();const f=$("routeForm");if(f){f.scrollIntoView({block:"center"});$("rtPrice").focus()}return}
+  if(q("[data-canceledit]")){editRoute=null;render();return}
   if(b=q("[data-newcode]")){
     if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Сменить код?";return}
     const d=D.drivers.find(x=>x.id===b.dataset.newcode);if(!d)return;const code=newCode();
@@ -764,8 +785,16 @@ view.addEventListener("submit",e=>{
     clear("kName","kOdo");toast("Машина добавлена");return;
   }
   if(f.id==="routeForm"){
-    const name=val("rtName"),price=num(val("rtPrice")),driverPay=num(val("rtPay"));if(!name||!(price>=0)||!(driverPay>=0)){toast("Укажите маршрут, стоимость и сумму водителю числом");return}
-    put("routes",{name,price,driverPay});clear("rtName","rtPrice","rtPay");toast("Маршрут добавлен");return;
+    const name=val("rtName");if(!name){toast("Укажите название маршрута");return}
+    const pair=(a,b)=>{const x=val(a),y=val(b);if(!x&&!y)return null;const p=num(x),q=num(y||"0");if(!(p>=0)||!(q>=0))throw 0;return{price:p,pay:q}};
+    let base,prices={};
+    try{base=pair("rtPrice","rtPay");D.trucks.forEach(t=>{const o=$("rp_"+t.id)?pair("rp_"+t.id,"rq_"+t.id):null;if(o)prices[t.id]=o})}catch(_){toast("Суммы пишите числом");return}
+    if(!base&&!Object.keys(prices).length){toast("Укажите цену хотя бы для одной машины или для всех");return}
+    const old=editRoute&&D.routes.find(x=>x.id===editRoute);
+    if(old)Object.entries(old.prices||{}).forEach(([id,o])=>{if(!(id in prices)&&!$("rp_"+id))prices[id]=o}); // keep prices of written-off trucks
+    const data={name,price:base?base.price:"",driverPay:base?base.pay:"",prices};
+    if(old){patch("routes",editRoute,data);editRoute=null;toast("Сохранено. Уже записанные ходки не меняются")}else{put("routes",data);toast("Маршрут добавлен")}
+    f.querySelectorAll("input").forEach(i=>i.value="");render();return;
   }
   if(f.id==="svcForm"){
     const name=val("sName"),every=num(val("sEvery")),warn=num(val("sWarn"));if(!name||!(every>0)){toast("Укажите название и через сколько км");return}
