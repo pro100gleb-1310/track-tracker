@@ -146,8 +146,13 @@ nav .in{grid-template-columns:repeat(var(--tabs,4),1fr)}
 .switch{flex-direction:row!important;align-items:center;justify-content:space-between;gap:12px;color:var(--fg)!important;font-size:15px!important}
 .switch input{width:22px;height:22px;accent-color:var(--accent)}
 @media (min-width:900px){
-  main.wrap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  /* PC: a centred sheet instead of edge-to-edge, cards in pairs of equal height, a compact tab bar. */
+  body>.wrap{max-width:1180px;margin:0 auto}
+  main.wrap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:16px}
   main.wrap>.wide{grid-column:1/-1}
+  nav .in{max-width:640px}
+  .card{padding:18px}
+  .total .big{font-size:40px}
 }
 </style>
 </head>
@@ -426,7 +431,7 @@ function monthData(){
 }
 function alertCard(){
   const a=alerts();const none=D.trucks.length&&D.services.length&&D.trucks.some(t=>t.active!==false&&D.services.some(s=>svcStatus(t.id,s).state==="none"));
-  if(!D.services.length)return`<section class="card wide"><h2>ТО по пробегу</h2><p class="empty">Видов ТО пока нет. Добавьте их в «Справочнике» (например, «Масло — каждые 15 000 км»), и здесь появятся напоминания.</p></section>`;
+  if(!D.services.length)return`<section class="card"><h2>ТО по пробегу</h2><p class="empty">Видов ТО пока нет. Добавьте их в «Справочнике» (например, «Масло — каждые 15 000 км»), и здесь появятся напоминания.</p></section>`;
   return`<section class="card alert${a.some(x=>x.st.state==="over")?" over":""}">
     <div class="head"><h2>ТО по пробегу</h2><span class="note">${a.length?a.length+" "+plural(a.length,"напоминание","напоминания","напоминаний"):"всё в порядке"}</span></div>
     ${a.length?`<ul class="list">${a.map(({t,s,st})=>`<li><div class="li-main"><b>${esc(t.name)} · ${esc(s.name)}</b><small class="num">сейчас ${kmf(st.cur)} · делать на ${kmf(st.next)}</small></div><span class="pill ${st.state} num">${st.left<0?"просрочено на "+kmf(-st.left):"через "+kmf(st.left)}</span></li>`).join("")}</ul>`:`<p class="empty">Ближайших ТО нет.</p>`}
@@ -591,10 +596,8 @@ function vOwnerRef(){
     ${svcs.length?`<ul class="list">${svcs.map(s=>`<li><div class="li-main"><b>${esc(s.name)}</b><small class="num">каждые ${kmf(s.everyKm)} · напомнить за ${kmf(s.warnKm||1000)}</small></div>${delBtn("services",s.id)}</li>`).join("")}</ul>`:""}
     <p class="note">Примеры: масло 15 000 км, воздушный фильтр 30 000 км, тормозные колодки 60 000 км. Отсчёт идёт от последнего ремонта, где это ТО отмечено галочкой.</p>
   </section>
-  <section class="card">
-    <h2>Учётная запись</h2>
-    <p class="note">Хозяин: ${esc(user&&user.email)}</p>
-    <div class="row"><button class="btn ghost" data-logout>Выйти</button></div>
+  <section class="card wide">
+    <div class="head" style="align-items:center"><div><h2>Учётная запись</h2><p class="note" style="margin:4px 0 0">Хозяин: ${esc(user&&user.email)}</p></div><button class="btn ghost" data-logout>Выйти</button></div>
   </section>`;
 }
 
