@@ -1,0 +1,25 @@
+{
+  "name": "avtopark",
+  "productName": "Автопарк",
+  "version": "1.0.0",
+  "description": "Автопарк: учёт ходок, заправок и ремонтов для хозяина",
+  "main": "main.js",
+  "author": "Avtopark",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "ua.putevoy.park.desktop",
+    "productName": "Avtopark",
+    "files": ["main.js", "www/**", "icon.png"],
+    "win": { "target": "portable", "icon": "icon.png" },
+    "portable": { "artifactName": "avtopark.exe" },
+    "directories": { "output": "dist" }
+  }
+}

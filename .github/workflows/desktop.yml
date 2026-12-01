@@ -1,0 +1,42 @@
+name: Windows EXE
+
+on:
+  push:
+    branches: [main, claude/project-thread-0sc2m9]
+    paths: [park/**, desktop/**, .github/workflows/desktop.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Copy the page into the app
+        shell: bash
+        run: mkdir -p desktop/www && cp park/index.html park/fb.js park/config.js desktop/www/
+      - name: Build avtopark.exe
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm ci
+          npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: avtopark-exe
+          path: desktop/dist/avtopark.exe
+      - name: Publish to the "park-pc" release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: park-pc
+          name: Автопарк для Windows
+          body: Скачайте avtopark.exe и запустите. Установка не нужна. Если Windows покажет «Система Windows защитила ваш компьютер», нажмите «Подробнее» → «Выполнить в любом случае».
+          files: desktop/dist/avtopark.exe
+          make_latest: false
