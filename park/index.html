@@ -39,6 +39,7 @@ header{position:sticky;top:var(--top);z-index:5;background:var(--bg);padding-blo
 h1{font-family:var(--display);font-size:16px;margin:0;letter-spacing:.01em;white-space:nowrap}
 h1 span{display:inline-block;width:10px;height:18px;background:var(--accent);margin-right:8px;vertical-align:-2px;transform:skewX(-14deg)}
 .month{display:flex;align-items:center;gap:4px;margin-left:auto}
+.month[hidden]{display:none}
 .month button{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--fg);font-size:18px;cursor:pointer}
 .month b{min-width:104px;text-align:center;font-weight:600;font-size:15px}
 h2{font-family:var(--display);font-size:15px;margin:0;font-weight:600}
@@ -101,6 +102,7 @@ input[type="date"]::-webkit-date-and-time-value{text-align:left}
 ul.list li{flex-wrap:wrap}
 @media (max-width:400px){header{flex-direction:column;align-items:stretch}.month{margin-left:0;justify-content:space-between}.month b{flex:1}}
 @media (max-width:360px){.del{padding:6px 4px}}
+.lnk{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;text-align:left}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
 .seg button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:10px;background:transparent;color:var(--muted);cursor:pointer}
 .seg button[aria-checked="true"]{background:var(--accent);color:var(--accent-ink)}
@@ -257,16 +259,40 @@ function stopAll(){Object.keys(unsub).forEach(k=>{unsub[k]();delete unsub[k]});O
 function monthListeners(){
   const yms=[prevYm(),curYm()];
   if(role==="owner"){
-    ["trips","fuel","pallets"].forEach(c=>listen(c,query(collection(db,c),where("ym","in",yms))));
+    ["trips","fuel"].forEach(c=>listen(c,query(collection(db,c),where("ym","in",yms))));
   }else if(role==="driver"){
     const id=myDriver;
     ["trips","fuel","pallets"].forEach(c=>listen(c,query(collection(db,c),where("driverId","==",id),where("ym","in",yms))));
   }
 }
+/* Driver card: all trips and fuel of one driver for a chosen period (ym "in" takes at most 30 months per query). */
+let cardDrv=ls.get("cardDrv")||"",cardPer=ls.get("cardPer")||"m",cardFrom=ls.get("cardFrom")||"",cardTo=ls.get("cardTo")||"";
+function cardRange(){
+  const t=today(),y=+t.slice(0,4),m=+t.slice(5,7)-1,first=(y,m)=>{const d=new Date(y,m,1);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-01"};
+  const last=(y,m)=>{const d=new Date(y,m+1,0);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())};
+  if(cardPer==="pm")return[first(y,m-1),last(y,m-1)];
+  if(cardPer==="3m")return[first(y,m-2),last(y,m)];
+  if(cardPer==="y")return[y+"-01-01",y+"-12-31"];
+  if(cardPer==="c"){let a=cardFrom||first(y,m),b=cardTo||t;if(a>b)[a,b]=[b,a];return[a,b]}
+  return[first(y,m),last(y,m)];
+}
+function rangeYms(a,b){const out=[];let y=+a.slice(0,4),m=+a.slice(5,7)-1;const ey=+b.slice(0,4),em=+b.slice(5,7)-1;while(y<ey||(y===ey&&m<=em)){out.push(ymKey(y,m));if(++m>11){m=0;y++}}return out}
+const cardKeys=p=>Object.keys(D).filter(k=>k.startsWith(p)).sort();
+function drvListeners(){
+  Object.keys(unsub).filter(k=>/^dv[tf]\d/.test(k)).forEach(k=>{unsub[k]();delete unsub[k]});
+  Object.keys(D).filter(k=>/^dv[tf]\d/.test(k)).forEach(k=>delete D[k]);
+  if(role!=="owner"||!cardDrv)return;
+  const yms=rangeYms(...cardRange());
+  for(let i=0;i*30<yms.length;i++){const part=yms.slice(i*30,i*30+30);
+    D["dvt"+i]=[];D["dvf"+i]=[];
+    listen("dvt"+i,query(collection(db,"trips"),where("driverId","==",cardDrv),where("ym","in",part)));
+    listen("dvf"+i,query(collection(db,"fuel"),where("driverId","==",cardDrv),where("ym","in",part)));}
+}
 function startListeners(){
   stopAll();
   if(role==="owner"){
     ["trucks","drivers","routes","services","repairs","odo"].forEach(c=>listen(c,collection(db,c)));
+    drvListeners();
   }else{
     listen("trucks",collection(db,"trucks"));listen("odo",collection(db,"odo"));
     listen("me",doc(db,"drivers",myDriver),true);
@@ -293,8 +319,8 @@ function curOdo(truckId){
   return m;
 }
 /* Full-tank method per truck: liters at a fill-up / km since that truck's previous fill-up. The interval belongs to whoever made the later fill-up. */
-function intervals(){
-  const by={};D.fuel.forEach(f=>{if(+f.odo>0&&f.truckId)(by[f.truckId]=by[f.truckId]||[]).push(f)});
+function intervals(src){
+  const by={};(src||D.fuel).forEach(f=>{if(+f.odo>0&&f.truckId)(by[f.truckId]=by[f.truckId]||[]).push(f)});
   const out=[];
   Object.values(by).forEach(arr=>{arr.sort((a,b)=>(+a.odo)-(+b.odo)||(a.date||"").localeCompare(b.date||""));
     for(let i=1;i<arr.length;i++){const km=(+arr[i].odo)-(+arr[i-1].odo),l=+arr[i].liters;if(km>0&&l>0)out.push({f:arr[i],km,l})}});
@@ -342,10 +368,11 @@ const ICON={
   repairs:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
   ref:'<path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/>',
   pallets:'<path d="M2 8h20M2 14h20M2 20h20M5 8v12M12 8v12M19 8v12M4 4h16"/>',
+  drv:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   pay:'<path d="M3 7h18v13H3zM3 7l3-4h12l3 4M16 13h2"/>'
 };
 function tabs(){
-  if(role==="owner")return[["sum","Обзор"],["trips","Ходки"],["fuel","Заправки"],["repairs","Ремонты"],["ref","Справочник"]];
+  if(role==="owner")return[["sum","Обзор"],["drv","Водители"],["trips","Ходки"],["fuel","Заправки"],["repairs","Ремонты"],["ref","Справочник"]];
   if(role==="driver"){const t=[["fuel","Заправка"]];if(ls.get("pallets")==="1")t.push(["pallets","Поддоны"]);t.push(["pay","Заработок"]);return t}
   return[];
 }
@@ -438,9 +465,9 @@ function revoked(){toast("Хозяин отключил этот код. Поп�
 
 /* ---------- owner views ---------- */
 function monthData(){
-  const trips=D.trips.filter(x=>inMonth(x.date)),fuel=D.fuel.filter(x=>inMonth(x.date)),pal=D.pallets.filter(x=>inMonth(x.date)),rep=D.repairs.filter(x=>inMonth(x.date));
+  const trips=D.trips.filter(x=>inMonth(x.date)),fuel=D.fuel.filter(x=>inMonth(x.date)),rep=D.repairs.filter(x=>inMonth(x.date));
   const iv=intervals().filter(x=>inMonth(x.f.date));
-  return{trips,fuel,pal,rep,iv};
+  return{trips,fuel,rep,iv};
 }
 function alertCard(){
   const a=alerts();const none=D.trucks.length&&D.services.length&&D.trucks.some(t=>t.active!==false&&D.services.some(s=>svcStatus(t.id,s).state==="none"));
@@ -453,22 +480,21 @@ function alertCard(){
 }
 function vOwnerSum(){
   const M=monthData();const sum=(a,k)=>a.reduce((s,x)=>s+(+x[k]||0),0);
-  const inc=sum(M.trips,"price"),pay=sum(M.trips,"driverPay"),pal=sum(M.pal,"amount"),rep=sum(M.rep,"cost");
+  const inc=sum(M.trips,"price"),pay=sum(M.trips,"driverPay"),rep=sum(M.rep,"cost");
   const row=()=>({n:0,inc:0,pay:0,km:0,l:0,lAll:0,ivL:0});
   const T={},Dr={};
   M.trips.forEach(x=>{const t=T[x.truckId]=T[x.truckId]||row(),d=Dr[x.driverId]=Dr[x.driverId]||row();t.n++;d.n++;t.inc+=+x.price||0;d.inc+=+x.price||0;d.pay+=+x.driverPay||0});
   M.fuel.forEach(x=>{(T[x.truckId]=T[x.truckId]||row()).lAll+=+x.liters||0;(Dr[x.driverId]=Dr[x.driverId]||row()).lAll+=+x.liters||0});
   M.iv.forEach(x=>{const t=T[x.f.truckId],d=Dr[x.f.driverId]=Dr[x.f.driverId]||row();t.km+=x.km;t.ivL+=x.l;d.km+=x.km;d.ivL+=x.l});
   const tRows=Object.entries(T).map(([id,v])=>({name:truckName(id),...v})).sort(byName);
-  const dRows=Object.entries(Dr).map(([id,v])=>({name:driverName(id),...v})).sort(byName);
+  const dRows=Object.entries(Dr).map(([id,v])=>({id,name:driverName(id),...v})).sort(byName);
   const allKm=tRows.reduce((s,x)=>s+x.km,0),allL=tRows.reduce((s,x)=>s+x.ivL,0);
   const r=(l,km)=>{const v=rate(l,km);return v?fmt1(v):"—"};
   return`
   <section class="card">
-    <div class="total"><span class="lbl">Доход за месяц</span><span class="big num">${uah(inc+pal)}</span><span class="km num">Пробег парка: <b>${allKm?kmf(allKm):"—"}</b> · средний расход <b>${allKm?r(allL,allKm)+" л/100 км":"—"}</b></span></div>
+    <div class="total"><span class="lbl">Доход за месяц</span><span class="big num">${uah(inc)}</span><span class="km num">Пробег парка: <b>${allKm?kmf(allKm):"—"}</b> · средний расход <b>${allKm?r(allL,allKm)+" л/100 км":"—"}</b></span></div>
     <div class="split">
       <div class="stat"><small>Ходки · ${M.trips.length} шт.</small><span class="v num">${uah(inc)}</span></div>
-      <div class="stat"><small>Поддоны · ${sum(M.pal,"qty")} шт.</small><span class="v num">${uah(pal)}</span></div>
       <div class="stat"><small>Водителям за ходки</small><span class="v num">${uah(pay)}</span></div>
       <div class="stat"><small>Ремонты · ${M.rep.length}</small><span class="v num">${uah(rep)}</span></div>
       <div class="stat fuel"><small>Заправки · ${M.fuel.length} · не вычитаются из дохода</small><span class="v num">${fmt1(sum(M.fuel,"liters"))} л</span></div>
@@ -481,8 +507,45 @@ function vOwnerSum(){
   </section>
   <section class="card">
     <h2>По водителям</h2>
-    ${dRows.length?`<div class="tscroll"><table class="rtab num"><thead><tr><th>Водитель</th><th>Ходки</th><th>Заработок</th><th>Расход</th></tr></thead><tbody>${dRows.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.n}</td><td>${uah(x.pay)}</td><td>${r(x.ivL,x.km)}<small>${x.km?kmf(x.km)+" · ":""}${fmt1(x.lAll)} л</small></td></tr>`).join("")}</tbody></table></div>`:`<p class="empty">За этот месяц записей нет.</p>`}
+    ${dRows.length?`<div class="tscroll"><table class="rtab num"><thead><tr><th>Водитель</th><th>Ходки</th><th>Заработок</th><th>Расход</th></tr></thead><tbody>${dRows.map(x=>`<tr><td><button class="lnk" data-opendrv="${esc(x.id)}">${esc(x.name)}</button></td><td>${x.n}</td><td>${uah(x.pay)}</td><td>${r(x.ivL,x.km)}<small>${x.km?kmf(x.km)+" · ":""}${fmt1(x.lAll)} л</small></td></tr>`).join("")}</tbody></table></div>`:`<p class="empty">За этот месяц записей нет.</p>`}
     <p class="note">Расход в л/100 км считается между двумя заправками одной машины с пробегом. Под ним пробег и литры за месяц.</p>
+  </section>`;
+}
+
+const PERIODS=[{id:"m",name:"Этот месяц"},{id:"pm",name:"Прошлый месяц"},{id:"3m",name:"Последние 3 месяца"},{id:"y",name:"С начала года"},{id:"c",name:"Свой период"}];
+function vOwnerDrv(){
+  const drivers=[...D.drivers].sort(byName);
+  if(!drivers.length)return`<section class="card wide"><h2>Водители</h2><p class="empty">Водителей пока нет. Добавьте их в «Справочнике».</p></section>`;
+  if(!drivers.some(d=>d.id===cardDrv)){cardDrv=drivers[0].id;ls.set("cardDrv",cardDrv);drvListeners()}
+  const [a,b]=cardRange(),inR=x=>x.date>=a&&x.date<=b;
+  const trips=cardKeys("dvt").flatMap(k=>D[k]).filter(inR).sort(byDate),fuel=cardKeys("dvf").flatMap(k=>D[k]).filter(inR).sort(byDate);
+  const seen=new Set(),src=[...fuel,...D.fuel].filter(x=>!seen.has(x.id)&&seen.add(x.id));
+  const iv=intervals(src).filter(x=>x.f.driverId===cardDrv&&inR(x.f));
+  const sum=(l,k)=>l.reduce((s,x)=>s+(+x[k]||0),0),km=sum(iv,"km"),ivL=sum(iv,"l");
+  const byTruck={};trips.forEach(x=>{const t=byTruck[x.truckId]=byTruck[x.truckId]||{n:0,inc:0,pay:0};t.n++;t.inc+=+x.price||0;t.pay+=+x.driverPay||0});
+  const d=drivers.find(x=>x.id===cardDrv);
+  return`
+  <section class="card wide">
+    <div class="row">
+      <label>Водитель<select id="cardDrv">${opts(drivers.map(x=>({id:x.id,name:x.name+(x.active===false?" (отключён)":"")})),cardDrv)}</select></label>
+      <label>Период<select id="cardPer">${opts(PERIODS,cardPer)}</select></label>
+      ${cardPer==="c"?`<label>С<input type="date" id="cardFrom" value="${a}"></label><label>По<input type="date" id="cardTo" value="${b}"></label>`:""}
+    </div>
+    <div class="total"><span class="lbl">${esc(d?d.name:"")} · ${fmtDate(a)} – ${fmtDate(b)}</span><span class="big num">${uah(sum(trips,"driverPay"))}</span><span class="km num">заработок водителя за ходки</span></div>
+    <div class="split">
+      <div class="stat"><small>Ходки · ${trips.length} шт.</small><span class="v num">${uah(sum(trips,"price"))}</span></div>
+      <div class="stat"><small>Средний расход${km?" · "+kmf(km):""}</small><span class="v num">${km?fmt1(rate(ivL,km))+" л/100 км":"—"}</span></div>
+      <div class="stat fuel"><small>Заправки · ${fuel.length} · не вычитаются из дохода</small><span class="v num">${fmt1(sum(fuel,"liters"))} л</span></div>
+    </div>
+  </section>
+  <section class="card">
+    <div class="head"><h2>Ходки · ${trips.length}</h2><span class="li-amt num">${uah(sum(trips,"price"))}</span></div>
+    ${Object.keys(byTruck).length>1?`<p class="note num">${Object.entries(byTruck).map(([id,v])=>esc(truckName(id))+": "+v.n+" · "+uah(v.inc)).join(" · ")}</p>`:""}
+    ${trips.length?`<ul class="list">${trips.map(x=>`<li><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))} · водителю ${uah(x.driverPay)}</small></div><span class="li-amt num">${uah(x.price)}</span>${delBtn("trips",x.id)}</li>`).join("")}</ul>`:`<p class="empty">Ходок за этот период нет.</p>`}
+  </section>
+  <section class="card">
+    <div class="head"><h2>Заправки · ${fuel.length}</h2><span class="li-amt fuel num">${fmt1(sum(fuel,"liters"))} л</span></div>
+    ${fuel.length?fuelTable(fuel,true,src):`<p class="empty">Заправок за этот период нет.</p>`}
   </section>`;
 }
 
@@ -510,8 +573,8 @@ function vOwnerTrips(){
 
 let fuelFilter="";
 const PLACES={station:"Заправка",garage:"Гараж"};
-function fuelTable(list,showWho){
-  const per={};intervals().forEach(x=>per[x.f.id]=x);
+function fuelTable(list,showWho,src){
+  const per={};intervals(src).forEach(x=>per[x.f.id]=x);
   return`<div class="tscroll"><table class="ftab num"><thead><tr><th>Дата</th>${showWho?"<th>Машина</th>":""}<th>Литры</th><th>Расход</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${fmtDate(x.date)}<small>${PLACES[x.place]||"Заправка"}</small></td>${showWho?`<td>${esc(truckName(x.truckId))}<small>${esc(driverName(x.driverId))}</small></td>`:""}<td>${x.liters?fmt1(+x.liters):"—"}<small>${+x.odo?kmf(x.odo):""}</small></td><td>${per[x.id]?fmt1(per[x.id].l/per[x.id].km*100)+"<small>л/100 км</small>":"—"}</td><td>${delBtn("fuel",x.id)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function vOwnerFuel(){
@@ -702,11 +765,12 @@ function vDrvPay(){
 /* ---------- render ---------- */
 function render(){
   $("mLabel").textContent=MONTHS[ym.m]+" "+ym.y;
+  $("monthBar").hidden=!role||(role==="owner"&&tab==="drv");
   document.body.classList.toggle("owner",role==="owner");
   const v=$("view");
   const keep={};v.querySelectorAll("input[id]").forEach(i=>{if(i.type!=="date"&&i.type!=="checkbox"&&i.value)keep[i.id]=i.value});
   if(!role){v.innerHTML=vLogin();Object.entries(keep).forEach(([k,x])=>{const i=$(k);if(i)i.value=x});return}
-  const views=role==="owner"?{sum:vOwnerSum,trips:vOwnerTrips,fuel:vOwnerFuel,repairs:vOwnerRepairs,ref:vOwnerRef}:{fuel:vDrvFuel,pallets:vDrvPallets,pay:vDrvPay};
+  const views=role==="owner"?{sum:vOwnerSum,drv:vOwnerDrv,trips:vOwnerTrips,fuel:vOwnerFuel,repairs:vOwnerRepairs,ref:vOwnerRef}:{fuel:vDrvFuel,pallets:vDrvPallets,pay:vDrvPay};
   v.innerHTML=(views[tab]||Object.values(views)[0])();
   Object.entries(keep).forEach(([k,x])=>{const i=$(k);if(i)i.value=x});
   document.querySelectorAll("#navIn button").forEach(b=>{if(b.dataset.tab===tab)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
@@ -724,6 +788,9 @@ view.addEventListener("change",e=>{
   if(t.id==="tDriver"){selDriver=t.value;ls.set("selDriver",selDriver)}
   if(t.id==="rTruck"){selTruck=t.value;ls.set("selTruck",selTruck);const o=$("rOdo");if(o)o.placeholder=curOdo(t.value)?Math.round(curOdo(t.value)):""}
   if(t.id==="fuelFilter"){fuelFilter=t.value;render()}
+  if(t.id==="cardDrv"){cardDrv=t.value;ls.set("cardDrv",cardDrv);drvListeners();render()}
+  if(t.id==="cardPer"){cardPer=t.value;ls.set("cardPer",cardPer);drvListeners();render()}
+  if(t.id==="cardFrom"||t.id==="cardTo"){const[a,b]=cardRange();cardFrom=t.id==="cardFrom"?t.value:a;cardTo=t.id==="cardTo"?t.value:b;ls.set("cardFrom",cardFrom);ls.set("cardTo",cardTo);drvListeners();render()}
   if(t.id==="optPallets"){ls.set("pallets",t.checked?"1":null);drawNav();toast(t.checked?"Вкладка «Поддоны» включена":"Вкладка «Поддоны» скрыта")}
 });
 view.addEventListener("click",async e=>{
@@ -736,6 +803,7 @@ view.addEventListener("click",async e=>{
   if(q("[data-logout]")){const x=q("[data-logout]");if(!x.classList.contains("armed")){x.classList.add("armed");x.textContent="Точно выйти?";return}logout();return}
   if(b=q("[data-place]")){drvPlace=b.dataset.place;document.querySelectorAll("[data-place]").forEach(x=>x.setAttribute("aria-checked",String(x===b)));return}
   if(b=q("[data-mytruck]")){ls.set("myTruck",b.dataset.mytruck);document.querySelectorAll("[data-mytruck]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));const o=$("fOdo");const c=curOdo(b.dataset.mytruck);if(o)o.placeholder=c?Math.round(c):"";return}
+  if(b=q("[data-opendrv]")){cardDrv=b.dataset.opendrv;ls.set("cardDrv",cardDrv);tab="drv";ls.set("tab."+role,tab);drvListeners();render();window.scrollTo(0,0);return}
   if(b=q("[data-route]")){
     const r=D.routes.find(x=>x.id===b.dataset.route);if(!r)return;
     const truckId=val("tTruck"),driverId=val("tDriver"),date=val("tripDate")||today();
