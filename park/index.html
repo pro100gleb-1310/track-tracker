@@ -486,7 +486,7 @@ function vOwnerTrips(){
       <label>Водитель<select id="tDriver">${opts(drivers,selDriver,"— водитель —")}</select></label>
       <label>Дата<input type="date" id="tripDate" value="${today()}"></label>
     </div>
-    ${routes.length?`<div class="routes">${routes.map(r=>`<button class="rbtn" data-route="${esc(r.id)}"><b>${esc(r.name)}</b><span class="num">${uah(r.price)}</span></button>`).join("")}</div>`:`<p class="empty">Маршрутов нет. Добавьте их в «Справочнике».</p>`}`
+    ${routes.length?`<div class="routes">${routes.map(r=>`<button class="rbtn" data-route="${esc(r.id)}"><b>${esc(r.name)}</b><span class="num">${uah(r.price)} · водителю ${uah(r.driverPay)}</span></button>`).join("")}</div>`:`<p class="empty">Маршрутов нет. Добавьте их в «Справочнике».</p>`}`
     :`<p class="empty">Сначала добавьте в «Справочнике» машины и водителей.</p>`}
   </section>
   <section class="card">
@@ -553,13 +553,12 @@ function vOwnerRef(){
     <form id="drvForm">
       <div class="row">
         <label>Имя<input id="dName" required autocomplete="off" placeholder="Петренко Іван"></label>
-        <label>Ставка за ходку, грн<input id="dRate" required inputmode="decimal" placeholder="1500"></label>
       </div>
       <button class="btn" type="submit">Добавить водителя</button>
     </form>
-    ${drivers.length?`<ul class="list">${drivers.map(d=>`<li class="${d.active===false?"off-li":""}"><div class="li-main"><b>${esc(d.name)}</b><small class="num">${uah(d.rate)} за ходку${d.active===false?" · отключён":""}</small>${d.active!==false?`<span class="code num">${esc(d.code)}</span>`:""}</div>
-      <button class="del" data-rate="${esc(d.id)}">Ставка</button>${d.active!==false?`<button class="del" data-newcode="${esc(d.id)}">Новый код</button><button class="del" data-toggle="${esc(d.id)}">Отключить</button>`:`<button class="del" data-toggle="${esc(d.id)}">Включить</button>`}</li>`).join("")}</ul>`:""}
-    <p class="note">Код водитель вводит один раз в приложении на своём телефоне. «Новый код» или «Отключить» сразу закрывают доступ старому телефону. Новая ставка действует для новых ходок.</p>
+    ${drivers.length?`<ul class="list">${drivers.map(d=>`<li class="${d.active===false?"off-li":""}"><div class="li-main"><b>${esc(d.name)}</b>${d.active===false?'<small>отключён</small>':""}${d.active!==false?`<span class="code num">${esc(d.code)}</span>`:""}</div>
+      ${d.active!==false?`<button class="del" data-newcode="${esc(d.id)}">Новый код</button><button class="del" data-toggle="${esc(d.id)}">Отключить</button>`:`<button class="del" data-toggle="${esc(d.id)}">Включить</button>`}</li>`).join("")}</ul>`:""}
+    <p class="note">Код водитель вводит один раз в приложении на своём телефоне. «Новый код» или «Отключить» сразу закрывают доступ старому телефону.</p>
   </section>
   <section class="card">
     <h2>Машины (${trucks.filter(t=>t.active!==false).length})</h2>
@@ -578,10 +577,11 @@ function vOwnerRef(){
       <div class="row">
         <label>Маршрут<input id="rtName" required placeholder="Київ — Житомир" autocomplete="off"></label>
         <label>Стоимость, грн<input id="rtPrice" required inputmode="decimal" placeholder="8000"></label>
+        <label>Водителю, грн<input id="rtPay" required inputmode="decimal" placeholder="1500"></label>
       </div>
       <button class="btn" type="submit">Добавить маршрут</button>
     </form>
-    ${routes.length?`<ul class="list">${routes.map(r=>`<li><div class="li-main"><b>${esc(r.name)}</b><small class="num">${uah(r.price)}</small></div><button class="del" data-editprice="${esc(r.id)}">Цена</button>${delBtn("routes",r.id)}</li>`).join("")}</ul>`:""}
+    ${routes.length?`<ul class="list">${routes.map(r=>`<li><div class="li-main"><b>${esc(r.name)}</b><small class="num">${uah(r.price)} · водителю ${uah(r.driverPay)}</small></div><button class="del" data-editroute="${esc(r.id)}">Изменить</button>${delBtn("routes",r.id)}</li>`).join("")}</ul>`:""}
   </section>
   <section class="card">
     <h2>Виды ТО (${svcs.length})</h2>
@@ -660,7 +660,7 @@ function vDrvPay(){
   const pay=list.reduce((s,x)=>s+(+x.driverPay||0),0);
   return`
   <section class="card">
-    <div class="total"><span class="lbl">Мой заработок за ${MONTHS[ym.m].toLowerCase()}</span><span class="big num">${uah(pay)}</span><span class="km num">Ходок: <b>${list.length}</b>${D.me[0]?` · ставка сейчас <b>${uah(D.me[0].rate)}</b> за ходку`:""}</span></div>
+    <div class="total"><span class="lbl">Мой заработок за ${MONTHS[ym.m].toLowerCase()}</span><span class="big num">${uah(pay)}</span><span class="km num">Ходок: <b>${list.length}</b></span></div>
   </section>
   <section class="card">
     <h2>Ходки</h2>
@@ -715,8 +715,7 @@ view.addEventListener("click",async e=>{
     const r=D.routes.find(x=>x.id===b.dataset.route);if(!r)return;
     const truckId=val("tTruck"),driverId=val("tDriver"),date=val("tripDate")||today();
     if(!truckId||!driverId){toast("Выберите машину и водителя");return}
-    const dr=D.drivers.find(x=>x.id===driverId);
-    put("trips",{date,ym:ymOf(date),truckId,driverId,routeId:r.id,routeName:r.name,price:+r.price,driverPay:+(dr&&dr.rate)||0});
+    put("trips",{date,ym:ymOf(date),truckId,driverId,routeId:r.id,routeName:r.name,price:+r.price,driverPay:+r.driverPay||0});
     b.classList.add("flash");setTimeout(()=>b.classList.remove("flash"),400);
     toast("Записано: "+r.name+" · "+driverName(driverId)+", "+fmtDate(date));return;
   }
@@ -724,13 +723,13 @@ view.addEventListener("click",async e=>{
     if(!b.classList.contains("armed")){document.querySelectorAll(".del.armed").forEach(x=>{x.classList.remove("armed");x.textContent="Удалить"});b.classList.add("armed");b.textContent="Точно?";setTimeout(()=>{if(b.isConnected){b.classList.remove("armed");b.textContent="Удалить"}},3000);return}
     del(b.dataset.del,b.dataset.id);toast("Удалено");return;
   }
-  if(b=q("[data-editprice]")||q("[data-rate]")){
-    const isRate=!!b.dataset.rate,id=b.dataset.rate||b.dataset.editprice,x=(isRate?D.drivers:D.routes).find(y=>y.id===id);if(!x)return;
-    const li=b.closest("li");li.innerHTML=`<div class="li-main"><b>${esc(x.name)}</b><small>${isRate?"ставка за ходку":"цена маршрута"}</small></div><input id="ep_${esc(id)}" inputmode="decimal" value="${esc(isRate?x.rate:x.price)}" style="max-width:120px"><button class="del" data-saveprice="${esc(id)}" data-kind="${isRate?"drivers":"routes"}">Сохранить</button>`;
+  if(b=q("[data-editroute]")){
+    const id=b.dataset.editroute,x=D.routes.find(y=>y.id===id);if(!x)return;
+    const li=b.closest("li");li.innerHTML=`<div class="li-main"><b>${esc(x.name)}</b><small>стоимость · водителю</small></div><input id="ep_${esc(id)}" inputmode="decimal" value="${esc(x.price)}" aria-label="Стоимость" style="max-width:110px"><input id="eq_${esc(id)}" inputmode="decimal" value="${esc(x.driverPay??"")}" aria-label="Водителю" style="max-width:110px"><button class="del" data-saveroute="${esc(id)}">Сохранить</button>`;
     li.querySelector("input").focus();return;
   }
-  if(b=q("[data-saveprice]")){const v=num(val("ep_"+b.dataset.saveprice));if(!(v>=0)){toast("Введите число");return}
-    patch(b.dataset.kind,b.dataset.saveprice,b.dataset.kind==="drivers"?{rate:v}:{price:v});document.activeElement&&document.activeElement.blur();toast("Сохранено");render();return}
+  if(b=q("[data-saveroute]")){const id=b.dataset.saveroute,v=num(val("ep_"+id)),w=num(val("eq_"+id));if(!(v>=0)||!(w>=0)){toast("Введите суммы числом");return}
+    patch("routes",id,{price:v,driverPay:w});document.activeElement&&document.activeElement.blur();toast("Сохранено. Уже записанные ходки не меняются");render();return}
   if(b=q("[data-newcode]")){
     if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Сменить код?";return}
     const d=D.drivers.find(x=>x.id===b.dataset.newcode);if(!d)return;const code=newCode();
@@ -754,9 +753,9 @@ view.addEventListener("submit",e=>{
   if(f.id==="codeForm"){driverLogin(val("lCode"));return}
   if(f.id==="ownerForm"){ownerLogin(false);return}
   if(f.id==="drvForm"){
-    const name=val("dName"),r=num(val("dRate"));if(!name||!(r>=0)){toast("Укажите имя и ставку числом");return}
+    const name=val("dName");if(!name){toast("Укажите имя");return}
     const id=doc(collection(db,"drivers")).id,code=newCode();
-    const w=writeBatch(db);w.set(doc(db,"drivers",id),{name,rate:r,code,active:true,createdAt:Date.now()});w.set(doc(db,"codes",code),{driverId:id});track(w.commit());
+    const w=writeBatch(db);w.set(doc(db,"drivers",id),{name,code,active:true,createdAt:Date.now()});w.set(doc(db,"codes",code),{driverId:id});track(w.commit());
     clear("dName","dRate");toast("Водитель добавлен. Код: "+code);return;
   }
   if(f.id==="truckForm"){
@@ -765,8 +764,8 @@ view.addEventListener("submit",e=>{
     clear("kName","kOdo");toast("Машина добавлена");return;
   }
   if(f.id==="routeForm"){
-    const name=val("rtName"),price=num(val("rtPrice"));if(!name||!(price>=0)){toast("Укажите маршрут и цену числом");return}
-    put("routes",{name,price});clear("rtName","rtPrice");toast("Маршрут добавлен");return;
+    const name=val("rtName"),price=num(val("rtPrice")),driverPay=num(val("rtPay"));if(!name||!(price>=0)||!(driverPay>=0)){toast("Укажите маршрут, стоимость и сумму водителю числом");return}
+    put("routes",{name,price,driverPay});clear("rtName","rtPrice","rtPay");toast("Маршрут добавлен");return;
   }
   if(f.id==="svcForm"){
     const name=val("sName"),every=num(val("sEvery")),warn=num(val("sWarn"));if(!name||!(every>0)){toast("Укажите название и через сколько км");return}
