@@ -4,12 +4,30 @@ android {
     namespace "ua.putevoy.uchet"
     compileSdk 34
     defaultConfig {
-        applicationId "ua.putevoy.uchet"
         minSdk 26
         targetSdk 34
         versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
         versionName "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
     }
+    // Two apps from one project: the driver's own "Путевой учёт" and the fleet app "Автопарк" (owner + drivers).
+    flavorDimensions "app"
+    productFlavors {
+        uchet {
+            dimension "app"
+            applicationId "ua.putevoy.uchet"
+            resValue "string", "app_name", "Путевой учёт"
+            // Records of this app live in the file:// page's localStorage: keep that origin.
+            buildConfigField "String", "START_URL", '"file:///android_asset/index.html"'
+        }
+        park {
+            dimension "app"
+            applicationId "ua.putevoy.park"
+            resValue "string", "app_name", "Автопарк"
+            // Served from assets under a real https origin so Firebase's offline cache (IndexedDB) works.
+            buildConfigField "String", "START_URL", '"https://appassets.androidplatform.net/index.html"'
+        }
+    }
+    buildFeatures { buildConfig true; resValues true }
     signingConfigs {
         // A fixed key kept in the repo so every new APK installs over the old one without wiping records.
         release {
@@ -25,10 +43,15 @@ android {
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
-// The app shows the very same index.html as the Telegram version: copy it from the repo root on every build.
-def copyWebPage = tasks.register("copyWebPage", Copy) {
+// Each app shows its web page from the repo: copy it in on every build.
+def copyUchet = tasks.register("copyUchetPage", Copy) {
     from(rootProject.file("../index.html"))
-    into(layout.buildDirectory.dir("webassets"))
+    into(layout.buildDirectory.dir("webassets/uchet"))
 }
-android.sourceSets.main.assets.srcDirs += layout.buildDirectory.dir("webassets").get().asFile
-tasks.named("preBuild") { dependsOn copyWebPage }
+def copyPark = tasks.register("copyParkPage", Copy) {
+    from(rootProject.file("../park")) { include "index.html", "fb.js", "config.js" }
+    into(layout.buildDirectory.dir("webassets/park"))
+}
+android.sourceSets.uchet.assets.srcDirs += layout.buildDirectory.dir("webassets/uchet").get().asFile
+android.sourceSets.park.assets.srcDirs += layout.buildDirectory.dir("webassets/park").get().asFile
+tasks.named("preBuild") { dependsOn copyUchet, copyPark }

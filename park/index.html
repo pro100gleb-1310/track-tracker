@@ -1,0 +1,812 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Автопарк</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@600;700&display=swap">
+<meta name="theme-color" content="#f3f4f1">
+<style>
+/* Layout: one narrow column like a driver's logbook, sticky month bar on top, tab bar fixed at the bottom for thumbs. */
+:root{
+  --bg:#f3f4f1; --surface:#ffffff; --line:#dde0da; --fg:#1d2226; --muted:#68707a;
+  --accent:#e0a100; --accent-ink:#1d2226; --accent-soft:#fdf1cc;
+  --good:#2f7d4f; --bad:#b23b2e; --fuel:#3a6ea5;
+  --display:"Unbounded","Onest",system-ui,sans-serif;
+  --body:"Onest",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --r:12px;
+  /* top inset: phone notch, plus Telegram's own buttons when the app runs full screen */
+  --top:calc(max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,0px));
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#15191c; --surface:#1e2327; --line:#2d343a; --fg:#eceee9; --muted:#9aa3ab;
+  --accent:#f2b81f; --accent-ink:#15191c; --accent-soft:#3a3115;
+  --good:#5fbf86; --bad:#e2715f; --fuel:#7fa9d8; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#15191c; --surface:#1e2327; --line:#2d343a; --fg:#eceee9; --muted:#9aa3ab;
+  --accent:#f2b81f; --accent-ink:#15191c; --accent-soft:#3a3115;
+  --good:#5fbf86; --bad:#e2715f; --fuel:#7fa9d8; color-scheme:dark}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.4;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:0 calc(104px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)))}
+.wrap{width:100%;margin:0;display:flex;flex-direction:column;gap:16px}
+body{padding-top:var(--top)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:var(--top);z-index:10;background:var(--bg)}
+header{position:sticky;top:var(--top);z-index:5;background:var(--bg);padding-block:14px 10px;display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;row-gap:8px;border-bottom:1px solid var(--line)}
+h1{font-family:var(--display);font-size:16px;margin:0;letter-spacing:.01em;white-space:nowrap}
+h1 span{display:inline-block;width:10px;height:18px;background:var(--accent);margin-right:8px;vertical-align:-2px;transform:skewX(-14deg)}
+.month{display:flex;align-items:center;gap:4px;margin-left:auto}
+.month button{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--fg);font-size:18px;cursor:pointer}
+.month b{min-width:104px;text-align:center;font-weight:600;font-size:15px}
+h2{font-family:var(--display);font-size:15px;margin:0;font-weight:600}
+.lbl{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:12px}
+.num{font-variant-numeric:tabular-nums}
+.total{display:flex;flex-direction:column;gap:2px}
+.total .big{font-family:var(--display);font-size:32px;font-weight:700;line-height:1.1}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{display:flex;flex-direction:column;gap:2px;padding:10px;border-radius:10px;background:var(--bg)}
+.stat .v{font-weight:700;font-size:18px}
+.stat small{color:var(--muted)}
+.stat.fuel{grid-column:1/-1;border:1px dashed var(--line);background:transparent}
+.stat.fuel .v{color:var(--fuel)}
+.note{font-size:13px;color:var(--muted)}
+.routes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.rbtn{text-align:left;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:10px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:4px;font:inherit;min-width:0}
+.rbtn:hover,.rbtn:focus-visible{border-color:var(--accent);outline:none;background:var(--accent-soft)}
+.rbtn b{font-weight:600;overflow-wrap:anywhere}
+.rbtn span{color:var(--muted);font-size:14px}
+.rbtn.flash{background:var(--accent);color:var(--accent-ink)}
+form{display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>label{flex:1 1 120px;min-width:0}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);font-weight:500}
+input{font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-width:0}
+input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 14px;background:var(--accent);color:var(--accent-ink);cursor:pointer}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--fg);font-weight:500}
+.btn:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+ul.list li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+ul.list li:first-child{border-top:0}
+.li-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.li-main b{font-weight:600;overflow-wrap:anywhere}
+.li-main small{color:var(--muted)}
+.li-amt{font-weight:700;white-space:nowrap}
+.li-amt.fuel{color:var(--fuel)}
+.del{border:1px solid transparent;background:transparent;color:var(--muted);border-radius:8px;padding:6px 8px;cursor:pointer;font:inherit;font-size:13px;white-space:nowrap}
+.del:hover{border-color:var(--line)}
+.del.armed{background:var(--bad);color:#fff}
+.empty{color:var(--muted);font-size:14px;padding:6px 0}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);
+  padding:6px max(8px,env(safe-area-inset-right,0px)) calc(6px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px))) max(8px,env(safe-area-inset-left,0px));display:flex;justify-content:center}
+nav .in{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;width:100%}
+nav button{font:inherit;font-size:12px;font-weight:600;border:0;background:transparent;color:var(--muted);padding:8px 2px;border-radius:10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
+nav button svg{width:22px;height:22px}
+nav button[aria-current="page"]{color:var(--fg);background:var(--accent-soft)}
+.banner{font-size:13px;padding:10px 12px;border-radius:10px;background:var(--accent-soft);color:var(--fg)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;font-weight:500;z-index:9;max-width:calc(100% - 32px);text-align:center}
+details summary{cursor:pointer;font-weight:600;list-style:none}
+details summary::-webkit-details-marker{display:none}
+details summary::after{content:" ▾";color:var(--muted)}
+@media (prefers-reduced-motion:no-preference){.rbtn,.del,.btn{transition:background .15s,border-color .15s}}
+html,body{overflow-x:clip;max-width:100%}
+input[type="date"]{-webkit-appearance:none;appearance:none;display:block;min-height:44px;text-align:left;line-height:1.4}
+input[type="date"]::-webkit-date-and-time-value{text-align:left}
+.month button{flex:none}
+ul.list li{flex-wrap:wrap}
+@media (max-width:400px){header{flex-direction:column;align-items:stretch}.month{margin-left:0;justify-content:space-between}.month b{flex:1}}
+@media (max-width:360px){.del{padding:6px 4px}}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
+.seg button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:10px;background:transparent;color:var(--muted);cursor:pointer}
+.seg button[aria-checked="true"]{background:var(--accent);color:var(--accent-ink)}
+.ftab{width:100%;border-collapse:collapse;font-size:15px}
+.ftab th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:0 6px 6px 0}
+.ftab td{padding:9px 6px 9px 0;border-top:1px solid var(--line);vertical-align:middle;font-weight:600}
+.ftab td small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+.ftab th:last-child,.ftab td:last-child{text-align:right;padding-right:0;width:1%}
+.km{font-size:15px;color:var(--muted);margin-top:4px}.km b{color:var(--fg)}
+textarea{font:13px/1.4 ui-monospace,Menlo,monospace;width:100%;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px}
+html{background:var(--bg)}body{margin:0;-webkit-text-size-adjust:100%}
+/* Автопарк: additions on top of the driver app's look. On a wide screen (owner's PC) cards flow into two columns. */
+select{font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-width:0;min-height:44px}
+select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+nav .in{grid-template-columns:repeat(var(--tabs,4),1fr)}
+.brand{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.sync{font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.sync.off{background:var(--accent-soft);color:var(--fg);border-color:transparent}
+.tscroll{overflow-x:auto;margin:0 -14px;padding:0 14px}
+.rtab{width:100%;border-collapse:collapse;font-size:15px}
+.rtab th{text-align:right;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:0 0 6px 10px;white-space:nowrap}
+.rtab td{text-align:right;padding:9px 0 9px 10px;border-top:1px solid var(--line);white-space:nowrap}
+.rtab th:first-child,.rtab td:first-child{text-align:left;padding-left:0;white-space:normal;font-weight:600}
+.rtab td small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+.rtab tfoot td{font-weight:700}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--bg);color:var(--muted);white-space:nowrap}
+.pill.over{background:var(--bad);color:#fff}
+.pill.soon{background:var(--accent);color:var(--accent-ink)}
+.pill.ok{color:var(--good)}
+.alert{border-left:4px solid var(--accent)}
+.alert.over{border-left-color:var(--bad)}
+.code{font-family:var(--display);font-size:20px;letter-spacing:.12em;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips label{flex-direction:row;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:var(--bg);color:var(--fg);font-size:14px;cursor:pointer}
+.chips input{width:auto;accent-color:var(--accent)}
+.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.pick button{font:inherit;text-align:left;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:10px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0}
+.pick button small{color:var(--muted);font-size:13px}
+.pick button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.login{max-width:440px;margin:24px auto 0;width:100%}
+.err{color:var(--bad);font-size:14px}
+.off-li{opacity:.55}
+.switch{flex-direction:row!important;align-items:center;justify-content:space-between;gap:12px;color:var(--fg)!important;font-size:15px!important}
+.switch input{width:22px;height:22px;accent-color:var(--accent)}
+@media (min-width:900px){
+  main.wrap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  main.wrap>.wide{grid-column:1/-1}
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div class="brand"><h1><span></span>Автопарк</h1><span class="sync" id="sync" hidden></span></div>
+    <div class="month" id="monthBar" hidden>
+      <button id="mPrev" aria-label="Предыдущий месяц">‹</button>
+      <b id="mLabel" class="num">—</b>
+      <button id="mNext" aria-label="Следующий месяц">›</button>
+    </div>
+  </header>
+  <div id="banner" class="banner" hidden></div>
+  <main id="view" class="wrap"></main>
+</div>
+
+<nav id="nav" hidden><div class="in" id="navIn"></div></nav>
+
+<script src="fb.js"></script>
+<script src="config.js"></script>
+<script>
+(function(){
+"use strict";
+const {initializeApp,initializeAuth,indexedDBLocalPersistence,browserLocalPersistence,onAuthStateChanged,signInAnonymously,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendPasswordResetEmail,signOut,connectAuthEmulator,
+  initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,updateDoc,deleteDoc,getDoc,onSnapshot,query,where,writeBatch,connectFirestoreEmulator}=window.FB||{};
+
+/* ---------- small helpers (same as the driver app) ---------- */
+const MONTHS=["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
+const uah=n=>(Math.round((+n||0)*100)/100).toLocaleString("ru-RU",{maximumFractionDigits:2})+" грн";
+const kmf=n=>Math.round(+n||0).toLocaleString("ru-RU")+" км";
+const fmt1=n=>(Math.round(n*10)/10).toLocaleString("ru-RU");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())};
+const fmtDate=s=>{if(!s)return"";const [y,m,d]=s.split("-");return d+"."+m+"."+y};
+const num=v=>{const n=parseFloat(String(v).replace(",",".").replace(/\s/g,""));return isFinite(n)?n:NaN};
+const byDate=(a,b)=>(b.date||"").localeCompare(a.date||"")||(b.createdAt||0)-(a.createdAt||0);
+const byName=(a,b)=>(a.name||"").localeCompare(b.name||"","ru");
+const ls={get(k){try{return localStorage.getItem("park."+k)}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem("park."+k):localStorage.setItem("park."+k,v)}catch(e){}}};
+const plural=(n,a,b,c)=>{const d=n%10,h=n%100;return d===1&&h!==11?a:d>=2&&d<=4&&(h<12||h>14)?b:c};
+const $=id=>document.getElementById(id);
+const val=id=>($(id)?.value||"").trim();
+
+const now=new Date();
+let ym={y:now.getFullYear(),m:now.getMonth()};
+const ymKey=(y,m)=>y+"-"+pad(m+1);
+const curYm=()=>ymKey(ym.y,ym.m);
+const prevYm=()=>ym.m?ymKey(ym.y,ym.m-1):ymKey(ym.y-1,11);
+const ymOf=date=>(date||"").slice(0,7);
+const inMonth=date=>ymOf(date)===curYm();
+
+/* ---------- Firebase ---------- */
+const EMU=/[?&]emu\b/.test(location.search);
+const CFG=EMU?{apiKey:"demo-key",authDomain:"demo-park.firebaseapp.com",projectId:"demo-park",appId:"demo"}:window.FIREBASE_CONFIG;
+let auth,db;
+if(window.FB&&CFG&&CFG.apiKey){
+  const app=initializeApp(CFG);
+  auth=initializeAuth(app,{persistence:[indexedDBLocalPersistence,browserLocalPersistence]});
+  try{db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}
+  catch(e){db=initializeFirestore(app,{})}
+  if(EMU){const h=location.hostname||"127.0.0.1";connectAuthEmulator(auth,"http://"+h+":9099",{disableWarnings:true});connectFirestoreEmulator(db,h,8080)}
+}
+
+/* ---------- state ---------- */
+let user=null, role=null, myDriver=null; // role: owner | driver
+const D={trucks:[],drivers:[],routes:[],services:[],trips:[],fuel:[],pallets:[],repairs:[],odo:[],me:[]};
+const pend={};let inflight=0,loaded=false;
+const unsub={};
+let tab=null;
+
+const ERR={"permission-denied":"Нет доступа","auth/invalid-credential":"Неверная почта или пароль","auth/wrong-password":"Неверная почта или пароль","auth/user-not-found":"Такой учётной записи нет",
+  "auth/email-already-in-use":"Эта почта уже зарегистрирована, нажмите «Войти»","auth/weak-password":"Пароль слишком короткий (нужно от 6 символов)","auth/invalid-email":"Почта написана неверно",
+  "auth/network-request-failed":"Нет интернета. Для первого входа нужна связь","auth/too-many-requests":"Слишком много попыток, подождите пару минут","unavailable":"Нет связи с сервером"};
+const errText=e=>ERR[e&&e.code]||(e&&(e.message||e.code))||String(e);
+
+function track(p){inflight++;sync();p.catch(e=>{toast("Не сохранилось: "+errText(e))}).finally(()=>{inflight--;sync()})}
+/* Writes return at once: offline they wait in the phone's cache and go out when the connection is back. */
+function put(col,data,id){const ref=id?doc(db,col,id):doc(collection(db,col));data.createdAt=data.createdAt||Date.now();track(setDoc(ref,data));return ref.id}
+function patch(col,id,data){track(updateDoc(doc(db,col,id),data))}
+function del(col,id){track(deleteDoc(doc(db,col,id)))}
+function bumpOdo(truckId,odo,date){if(!(odo>0)||!truckId)return;if(odo<=curOdo(truckId))return;track(setDoc(doc(db,"odo",truckId),{odo,date,at:Date.now()}))}
+
+function listen(key,q,single){
+  unsub[key]&&unsub[key]();
+  unsub[key]=onSnapshot(q,{includeMetadataChanges:true},snap=>{
+    D[key]=single?(snap.exists()?[{id:snap.id,...snap.data()}]:[]):snap.docs.map(x=>({id:x.id,...x.data()}));
+    pend[key]=snap.metadata.hasPendingWrites;sync();schedule();
+    if(key==="me"&&!snap.metadata.fromCache){const m=D.me[0];if(!m||m.active===false||(ls.get("code")&&m.code!==ls.get("code")))revoked()}
+  },err=>{
+    console.warn("listen "+key+": "+err.code+" "+err.message);
+    toast("Ошибка загрузки: "+errText(err));
+  });
+}
+function stopAll(){Object.keys(unsub).forEach(k=>{unsub[k]();delete unsub[k]});Object.keys(D).forEach(k=>D[k]=[])}
+function monthListeners(){
+  const yms=[prevYm(),curYm()];
+  if(role==="owner"){
+    ["trips","fuel","pallets"].forEach(c=>listen(c,query(collection(db,c),where("ym","in",yms))));
+  }else if(role==="driver"){
+    const id=myDriver;
+    ["trips","fuel","pallets"].forEach(c=>listen(c,query(collection(db,c),where("driverId","==",id),where("ym","in",yms))));
+  }
+}
+function startListeners(){
+  stopAll();
+  if(role==="owner"){
+    ["trucks","drivers","routes","services","repairs","odo"].forEach(c=>listen(c,collection(db,c)));
+  }else{
+    listen("trucks",collection(db,"trucks"));listen("odo",collection(db,"odo"));
+    listen("me",doc(db,"drivers",myDriver),true);
+  }
+  monthListeners();
+}
+
+/* ---------- derived numbers ---------- */
+const truckName=id=>{const t=D.trucks.find(x=>x.id===id);return t?t.name:"—"};
+const driverName=id=>{const t=D.drivers.find(x=>x.id===id);return t?t.name:"—"};
+function curOdo(truckId){
+  let m=0;
+  D.odo.forEach(x=>{if(x.id===truckId)m=Math.max(m,+x.odo||0)});
+  D.fuel.forEach(x=>{if(x.truckId===truckId)m=Math.max(m,+x.odo||0)});
+  D.repairs.forEach(x=>{if(x.truckId===truckId)m=Math.max(m,+x.odo||0)});
+  return m;
+}
+/* Full-tank method per truck: liters at a fill-up / km since that truck's previous fill-up. The interval belongs to whoever made the later fill-up. */
+function intervals(){
+  const by={};D.fuel.forEach(f=>{if(+f.odo>0&&f.truckId)(by[f.truckId]=by[f.truckId]||[]).push(f)});
+  const out=[];
+  Object.values(by).forEach(arr=>{arr.sort((a,b)=>(+a.odo)-(+b.odo)||(a.date||"").localeCompare(b.date||""));
+    for(let i=1;i<arr.length;i++){const km=(+arr[i].odo)-(+arr[i-1].odo),l=+arr[i].liters;if(km>0&&l>0)out.push({f:arr[i],km,l})}});
+  return out;
+}
+const rate=(l,km)=>km>0?l/km*100:null;
+function svcStatus(truckId,s){
+  let last=null;D.repairs.forEach(r=>{if(r.truckId===truckId&&(r.services||[]).includes(s.id)&&(!last||(+r.odo)>(+last.odo)))last=r});
+  if(!last)return{state:"none"};
+  const cur=curOdo(truckId),next=(+last.odo)+(+s.everyKm),left=next-cur;
+  return{state:left<0?"over":left<=(+s.warnKm||1000)?"soon":"ok",last,next,left,cur};
+}
+function alerts(){
+  const out=[];
+  D.trucks.filter(t=>t.active!==false).forEach(t=>D.services.forEach(s=>{const st=svcStatus(t.id,s);if(st.state==="over"||st.state==="soon")out.push({t,s,st})}));
+  return out.sort((a,b)=>a.st.left-b.st.left);
+}
+
+/* ---------- UI plumbing ---------- */
+function banner(t){const b=$("banner");b.textContent=t||"";b.hidden=!t}
+let toastT;
+function toast(t){let el=document.querySelector(".toast");if(!el){el=document.createElement("div");el.className="toast";el.setAttribute("role","status");document.body.appendChild(el)}el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,2600)}
+function sync(){
+  const el=$("sync");if(!role){el.hidden=true;return}
+  const waiting=inflight>0||Object.values(pend).some(Boolean);
+  el.hidden=false;
+  if(!navigator.onLine){el.className="sync off";el.textContent=waiting?"Нет связи · ждёт отправки":"Нет связи"}
+  else if(waiting){el.className="sync off";el.textContent="Отправляю…"}
+  else{el.className="sync";el.textContent="Сохранено"}
+}
+addEventListener("online",sync);addEventListener("offline",sync);
+const delBtn=(c,id,label)=>`<button class="del" data-del="${esc(c)}" data-id="${esc(id)}">${label||"Удалить"}</button>`;
+const opts=(list,sel,empty)=>(empty?`<option value="">${esc(empty)}</option>`:"")+list.map(x=>`<option value="${esc(x.id)}"${x.id===sel?" selected":""}>${esc(x.name)}</option>`).join("");
+
+/* Re-render on new data, but never under the user's fingers: wait until they leave the field. */
+let rq=false;
+function schedule(){if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;const a=document.activeElement;if(a&&$("view").contains(a)&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)){deferred=true;return}render()})}
+let deferred=false;
+document.addEventListener("focusout",()=>setTimeout(()=>{if(deferred&&!(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName))){deferred=false;render()}},0));
+
+const ICON={
+  sum:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  trips:'<path d="M1 16V6h13v10M14 9h4l4 4v3h-8"/><circle cx="6" cy="17" r="2"/><circle cx="18" cy="17" r="2"/>',
+  fuel:'<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M4 10h10M14 8h2a2 2 0 0 1 2 2v6a2 2 0 0 0 4 0V8l-3-3"/>',
+  repairs:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+  ref:'<path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/>',
+  pallets:'<path d="M2 8h20M2 14h20M2 20h20M5 8v12M12 8v12M19 8v12M4 4h16"/>',
+  pay:'<path d="M3 7h18v13H3zM3 7l3-4h12l3 4M16 13h2"/>'
+};
+function tabs(){
+  if(role==="owner")return[["sum","Обзор"],["trips","Ходки"],["fuel","Заправки"],["repairs","Ремонты"],["ref","Справочник"]];
+  if(role==="driver"){const t=[["fuel","Заправка"]];if(ls.get("pallets")==="1")t.push(["pallets","Поддоны"]);t.push(["pay","Заработок"]);return t}
+  return[];
+}
+function drawNav(){
+  const t=tabs();const nav=$("nav");nav.hidden=!t.length;$("monthBar").hidden=!t.length;
+  if(!t.some(x=>x[0]===tab))tab=t.length?t[0][0]:null;
+  nav.style.setProperty("--tabs",t.length);
+  $("navIn").innerHTML=t.map(([k,l])=>`<button data-tab="${k}"${k===tab?' aria-current="page"':""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${ICON[k]}</svg>${l}</button>`).join("");
+}
+
+/* ---------- login ---------- */
+let loginMode=ls.get("loginMode")||"driver", loginErr="", busy=false;
+function vLogin(){
+  if(!db)return`<section class="card login"><h2>Firebase ещё не подключён</h2><p class="note">Чтобы приложение заработало, в файл <b>config.js</b> нужно вписать настройки бесплатного проекта Firebase. Инструкция лежит рядом, в файле ИНСТРУКЦИЯ.md.</p></section>`;
+  return`<section class="card login">
+    <h2>Вход</h2>
+    <div class="seg" role="radiogroup" aria-label="Кто входит">
+      <button type="button" role="radio" aria-checked="${loginMode==="driver"}" data-lmode="driver">Я водитель</button>
+      <button type="button" role="radio" aria-checked="${loginMode==="owner"}" data-lmode="owner">Я хозяин</button>
+    </div>
+    ${loginMode==="driver"?`
+    <form id="codeForm">
+      <label>Код от хозяина<input id="lCode" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K7M2QX" maxlength="8" style="text-transform:uppercase;letter-spacing:.12em;font-weight:700"></label>
+      <button class="btn" type="submit"${busy?" disabled":""}>${busy?"Проверяю…":"Войти"}</button>
+      <p class="note">Код вводится один раз, дальше телефон его помнит. Для входа нужен интернет, потом можно работать и без связи.</p>
+    </form>`:`
+    <form id="ownerForm">
+      <label>Почта<input id="lEmail" type="email" required autocomplete="username" placeholder="name@gmail.com"></label>
+      <label>Пароль<input id="lPass" type="password" required autocomplete="current-password" minlength="6"></label>
+      <div class="row"><button class="btn" type="submit" style="flex:1"${busy?" disabled":""}>Войти</button><button class="btn ghost" type="button" data-register style="flex:1"${busy?" disabled":""}>Создать хозяина</button></div>
+      <button class="del" type="button" data-reset>Забыл пароль</button>
+      <p class="note">«Создать хозяина» нажимается один раз, в самый первый раз. Хозяин в автопарке может быть только один.</p>
+    </form>`}
+    ${loginErr?`<p class="err" role="alert">${esc(loginErr)}</p>`:""}
+  </section>`;
+}
+async function driverLogin(code){
+  code=code.toUpperCase().replace(/[^A-Z0-9]/g,"");
+  if(code.length<6){loginErr="Код из 6 символов";return render()}
+  busy=true;loginErr="";render();
+  try{
+    if(!auth.currentUser)await signInAnonymously(auth);
+    const c=await getDoc(doc(db,"codes",code));
+    if(!c.exists())throw{code:"bad-code"};
+    const driverId=c.data().driverId;
+    await setDoc(doc(db,"members",auth.currentUser.uid),{driverId,code,at:Date.now()});
+    ls.set("role","driver");ls.set("driverId",driverId);ls.set("code",code);
+    await enter(auth.currentUser);
+  }catch(e){
+    loginErr=e.code==="bad-code"||e.code==="permission-denied"?"Код не подходит. Проверьте его или попросите у хозяина новый":errText(e);
+  }
+  busy=false;render();
+}
+async function ownerLogin(register){
+  const email=val("lEmail"),pass=$("lPass").value;
+  if(!email||pass.length<6){loginErr="Введите почту и пароль (от 6 символов)";return render()}
+  busy=true;loginErr="";render();
+  try{
+    if(auth.currentUser&&auth.currentUser.isAnonymous)await signOut(auth);
+    const cr=register?await createUserWithEmailAndPassword(auth,email,pass):await signInWithEmailAndPassword(auth,email,pass);
+    const o=await getDoc(doc(db,"meta","owner"));
+    if(!o.exists()){
+      if(!register){await signOut(auth);throw{message:"Хозяин ещё не создан. Нажмите «Создать хозяина»"}}
+      await setDoc(doc(db,"meta","owner"),{uid:cr.user.uid,email,at:Date.now()});
+    }else if(o.data().uid!==cr.user.uid){await signOut(auth);throw{message:"Хозяин в этом автопарке уже есть, и это другая почта"}}
+    ls.set("role","owner");
+    await enter(cr.user);
+  }catch(e){loginErr=errText(e)}
+  busy=false;render();
+}
+/* Decide who this signed-in phone/PC is. Works offline from the cache after the first sign-in. */
+async function enter(u){
+  user=u;
+  if(u.isAnonymous){
+    let id=ls.get("driverId");
+    try{const m=await getDoc(doc(db,"members",u.uid));if(m.exists()){id=m.data().driverId;ls.set("code",m.data().code)}else if(navigator.onLine)id=null}catch(e){}
+    if(!id){role=null;render();return}
+    role="driver";myDriver=id;ls.set("driverId",id);
+  }else{
+    let ok=ls.get("role")==="owner";
+    try{const o=await getDoc(doc(db,"meta","owner"));ok=o.exists()&&o.data().uid===u.uid}catch(e){}
+    if(!ok){await signOut(auth);loginErr="Эта почта не хозяин автопарка";role=null;render();return}
+    role="owner";
+  }
+  tab=ls.get("tab."+role)||null;
+  startListeners();drawNav();render();sync();
+}
+async function logout(){stopAll();role=null;myDriver=null;user=null;ls.set("role",null);ls.set("driverId",null);ls.set("code",null);try{await signOut(auth)}catch(e){}drawNav();render();sync()}
+function revoked(){toast("Хозяин отключил этот код. Попросите новый");loginErr="Хозяин отключил этот код. Попросите новый";logout()}
+
+/* ---------- owner views ---------- */
+function monthData(){
+  const trips=D.trips.filter(x=>inMonth(x.date)),fuel=D.fuel.filter(x=>inMonth(x.date)),pal=D.pallets.filter(x=>inMonth(x.date)),rep=D.repairs.filter(x=>inMonth(x.date));
+  const iv=intervals().filter(x=>inMonth(x.f.date));
+  return{trips,fuel,pal,rep,iv};
+}
+function alertCard(){
+  const a=alerts();const none=D.trucks.length&&D.services.length&&D.trucks.some(t=>t.active!==false&&D.services.some(s=>svcStatus(t.id,s).state==="none"));
+  if(!D.services.length)return`<section class="card wide"><h2>ТО по пробегу</h2><p class="empty">Видов ТО пока нет. Добавьте их в «Справочнике» (например, «Масло — каждые 15 000 км»), и здесь появятся напоминания.</p></section>`;
+  return`<section class="card alert${a.some(x=>x.st.state==="over")?" over":""}">
+    <div class="head"><h2>ТО по пробегу</h2><span class="note">${a.length?a.length+" "+plural(a.length,"напоминание","напоминания","напоминаний"):"всё в порядке"}</span></div>
+    ${a.length?`<ul class="list">${a.map(({t,s,st})=>`<li><div class="li-main"><b>${esc(t.name)} · ${esc(s.name)}</b><small class="num">сейчас ${kmf(st.cur)} · делать на ${kmf(st.next)}</small></div><span class="pill ${st.state} num">${st.left<0?"просрочено на "+kmf(-st.left):"через "+kmf(st.left)}</span></li>`).join("")}</ul>`:`<p class="empty">Ближайших ТО нет.</p>`}
+    ${none?`<p class="note">По некоторым машинам ещё нет отметки о последнем ТО, отсчёт начнётся после первого ремонта с галочкой. Полная таблица на вкладке «Ремонты».</p>`:""}
+  </section>`;
+}
+function vOwnerSum(){
+  const M=monthData();const sum=(a,k)=>a.reduce((s,x)=>s+(+x[k]||0),0);
+  const inc=sum(M.trips,"price"),pay=sum(M.trips,"driverPay"),pal=sum(M.pal,"amount"),rep=sum(M.rep,"cost");
+  const row=()=>({n:0,inc:0,pay:0,km:0,l:0,lAll:0,ivL:0});
+  const T={},Dr={};
+  M.trips.forEach(x=>{const t=T[x.truckId]=T[x.truckId]||row(),d=Dr[x.driverId]=Dr[x.driverId]||row();t.n++;d.n++;t.inc+=+x.price||0;d.inc+=+x.price||0;d.pay+=+x.driverPay||0});
+  M.fuel.forEach(x=>{(T[x.truckId]=T[x.truckId]||row()).lAll+=+x.liters||0;(Dr[x.driverId]=Dr[x.driverId]||row()).lAll+=+x.liters||0});
+  M.iv.forEach(x=>{const t=T[x.f.truckId],d=Dr[x.f.driverId]=Dr[x.f.driverId]||row();t.km+=x.km;t.ivL+=x.l;d.km+=x.km;d.ivL+=x.l});
+  const tRows=Object.entries(T).map(([id,v])=>({name:truckName(id),...v})).sort(byName);
+  const dRows=Object.entries(Dr).map(([id,v])=>({name:driverName(id),...v})).sort(byName);
+  const allKm=tRows.reduce((s,x)=>s+x.km,0),allL=tRows.reduce((s,x)=>s+x.ivL,0);
+  const r=(l,km)=>{const v=rate(l,km);return v?fmt1(v):"—"};
+  return`
+  <section class="card">
+    <div class="total"><span class="lbl">Доход за месяц</span><span class="big num">${uah(inc+pal)}</span><span class="km num">Пробег парка: <b>${allKm?kmf(allKm):"—"}</b> · средний расход <b>${allKm?r(allL,allKm)+" л/100 км":"—"}</b></span></div>
+    <div class="split">
+      <div class="stat"><small>Ходки · ${M.trips.length} шт.</small><span class="v num">${uah(inc)}</span></div>
+      <div class="stat"><small>Поддоны · ${sum(M.pal,"qty")} шт.</small><span class="v num">${uah(pal)}</span></div>
+      <div class="stat"><small>Водителям за ходки</small><span class="v num">${uah(pay)}</span></div>
+      <div class="stat"><small>Ремонты · ${M.rep.length}</small><span class="v num">${uah(rep)}</span></div>
+      <div class="stat fuel"><small>Заправки · ${M.fuel.length} · не вычитаются из дохода</small><span class="v num">${fmt1(sum(M.fuel,"liters"))} л</span></div>
+    </div>
+  </section>
+  ${alertCard()}
+  <section class="card">
+    <h2>По машинам</h2>
+    ${tRows.length?`<div class="tscroll"><table class="rtab num"><thead><tr><th>Машина</th><th>Ходки</th><th>Доход</th><th>Расход</th></tr></thead><tbody>${tRows.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.n}</td><td>${uah(x.inc)}</td><td>${r(x.ivL,x.km)}<small>${x.km?kmf(x.km)+" · ":""}${fmt1(x.lAll)} л</small></td></tr>`).join("")}</tbody></table></div>`:`<p class="empty">За этот месяц записей нет.</p>`}
+  </section>
+  <section class="card">
+    <h2>По водителям</h2>
+    ${dRows.length?`<div class="tscroll"><table class="rtab num"><thead><tr><th>Водитель</th><th>Ходки</th><th>Заработок</th><th>Расход</th></tr></thead><tbody>${dRows.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.n}</td><td>${uah(x.pay)}</td><td>${r(x.ivL,x.km)}<small>${x.km?kmf(x.km)+" · ":""}${fmt1(x.lAll)} л</small></td></tr>`).join("")}</tbody></table></div>`:`<p class="empty">За этот месяц записей нет.</p>`}
+    <p class="note">Расход в л/100 км считается между двумя заправками одной машины с пробегом. Под ним пробег и литры за месяц.</p>
+  </section>`;
+}
+
+let selTruck=ls.get("selTruck")||"", selDriver=ls.get("selDriver")||"";
+function vOwnerTrips(){
+  const trucks=D.trucks.filter(t=>t.active!==false).sort(byName),drivers=D.drivers.filter(d=>d.active!==false).sort(byName),routes=[...D.routes].sort(byName);
+  const list=D.trips.filter(x=>inMonth(x.date)).sort(byDate);
+  const ready=trucks.length&&drivers.length;
+  return`
+  <section class="card">
+    <div class="head"><h2>Записать ходку</h2><span class="note">выберите машину и водителя, нажмите на маршрут</span></div>
+    ${ready?`<div class="row">
+      <label>Машина<select id="tTruck">${opts(trucks,selTruck,"— машина —")}</select></label>
+      <label>Водитель<select id="tDriver">${opts(drivers,selDriver,"— водитель —")}</select></label>
+      <label>Дата<input type="date" id="tripDate" value="${today()}"></label>
+    </div>
+    ${routes.length?`<div class="routes">${routes.map(r=>`<button class="rbtn" data-route="${esc(r.id)}"><b>${esc(r.name)}</b><span class="num">${uah(r.price)}</span></button>`).join("")}</div>`:`<p class="empty">Маршрутов нет. Добавьте их в «Справочнике».</p>`}`
+    :`<p class="empty">Сначала добавьте в «Справочнике» машины и водителей.</p>`}
+  </section>
+  <section class="card">
+    <div class="head"><h2>Ходки за ${MONTHS[ym.m].toLowerCase()} · ${list.length}</h2><span class="li-amt num">${uah(list.reduce((s,x)=>s+(+x.price||0),0))}</span></div>
+    ${list.length?`<ul class="list">${list.map(x=>`<li><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))} · ${esc(driverName(x.driverId))} (${uah(x.driverPay)})</small></div><span class="li-amt num">${uah(x.price)}</span>${delBtn("trips",x.id)}</li>`).join("")}</ul>`:`<p class="empty">Ходок за этот месяц нет.</p>`}
+  </section>`;
+}
+
+let fuelFilter="";
+const PLACES={station:"Заправка",garage:"Гараж"};
+function fuelTable(list,showWho){
+  const per={};intervals().forEach(x=>per[x.f.id]=x);
+  return`<div class="tscroll"><table class="ftab num"><thead><tr><th>Дата</th>${showWho?"<th>Машина</th>":""}<th>Литры</th><th>Расход</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${fmtDate(x.date)}<small>${PLACES[x.place]||"Заправка"}</small></td>${showWho?`<td>${esc(truckName(x.truckId))}<small>${esc(driverName(x.driverId))}</small></td>`:""}<td>${x.liters?fmt1(+x.liters):"—"}<small>${+x.odo?kmf(x.odo):""}</small></td><td>${per[x.id]?fmt1(per[x.id].l/per[x.id].km*100)+"<small>л/100 км</small>":"—"}</td><td>${delBtn("fuel",x.id)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function vOwnerFuel(){
+  let list=D.fuel.filter(x=>inMonth(x.date)).sort(byDate);
+  if(fuelFilter)list=list.filter(x=>x.truckId===fuelFilter||x.driverId===fuelFilter);
+  const L=list.reduce((s,x)=>s+(+x.liters||0),0);
+  const filt=[...D.trucks.sort(byName).map(t=>({id:t.id,name:"Машина: "+t.name})),...D.drivers.sort(byName).map(d=>({id:d.id,name:"Водитель: "+d.name}))];
+  return`
+  <section class="card wide">
+    <div class="head"><h2>Заправки за ${MONTHS[ym.m].toLowerCase()}</h2><span class="li-amt fuel num">${fmt1(L)} л</span></div>
+    <label>Показать<select id="fuelFilter">${opts(filt,fuelFilter,"Все машины и водители")}</select></label>
+    ${list.length?fuelTable(list,true):`<p class="empty">Заправок нет. Их вносят водители со своих телефонов.</p>`}
+    <p class="note">Заправки вносят водители вместе с пробегом. Из дохода они не вычитаются.</p>
+  </section>`;
+}
+
+function vOwnerRepairs(){
+  const trucks=D.trucks.filter(t=>t.active!==false).sort(byName),svcs=[...D.services].sort(byName);
+  const list=D.repairs.filter(x=>inMonth(x.date)).sort(byDate);
+  const t0=selTruck&&trucks.some(t=>t.id===selTruck)?selTruck:"";
+  return`
+  <section class="card">
+    <h2>Записать ремонт или ТО</h2>
+    ${trucks.length?`<form id="repForm">
+      <div class="row">
+        <label>Машина<select id="rTruck" required>${opts(trucks,t0,"— машина —")}</select></label>
+        <label>Дата<input type="date" id="rDate" value="${today()}"></label>
+      </div>
+      <div class="row">
+        <label>Пробег, км<input id="rOdo" inputmode="numeric" placeholder="${t0&&curOdo(t0)?Math.round(curOdo(t0)):"245300"}"></label>
+        <label>Сумма, грн<input id="rCost" inputmode="decimal" placeholder="необязательно"></label>
+      </div>
+      <label>Что сделано<input id="rWhat" autocomplete="off" placeholder="Замена масла и фильтров"></label>
+      ${svcs.length?`<div><span class="lbl">Отметить выполненное ТО</span><div class="chips" style="margin-top:6px">${svcs.map(s=>`<label><input type="checkbox" name="rSvc" value="${esc(s.id)}">${esc(s.name)}</label>`).join("")}</div></div>`:""}
+      <button class="btn" type="submit">Записать</button>
+      <p class="note">Если пробег не указать, возьмётся текущий пробег машины по последней заправке. Отмеченное ТО начнёт новый отсчёт с этого пробега.</p>
+    </form>`:`<p class="empty">Сначала добавьте машины в «Справочнике».</p>`}
+  </section>
+  <section class="card">
+    <div class="head"><h2>Ремонты за ${MONTHS[ym.m].toLowerCase()}</h2><span class="li-amt num">${uah(list.reduce((s,x)=>s+(+x.cost||0),0))}</span></div>
+    ${list.length?`<ul class="list">${list.map(x=>`<li><div class="li-main"><b>${esc(truckName(x.truckId))} · ${esc(x.what||(x.services||[]).map(id=>(D.services.find(s=>s.id===id)||{}).name).filter(Boolean).join(", ")||"Ремонт")}</b><small class="num">${fmtDate(x.date)}${+x.odo?" · "+kmf(x.odo):""}${(x.services||[]).length&&x.what?" · ТО: "+esc((x.services||[]).map(id=>(D.services.find(s=>s.id===id)||{}).name).filter(Boolean).join(", ")):""}</small></div><span class="li-amt num">${x.cost?uah(x.cost):""}</span>${delBtn("repairs",x.id)}</li>`).join("")}</ul>`:`<p class="empty">Ремонтов за этот месяц нет.</p>`}
+  </section>
+  ${svcs.length&&trucks.length?`<section class="card wide"><h2>ТО по всем машинам</h2><div class="tscroll"><table class="rtab num"><thead><tr><th>Машина</th><th>Пробег</th>${svcs.map(s=>`<th>${esc(s.name)}</th>`).join("")}</tr></thead><tbody>${trucks.map(t=>`<tr><td>${esc(t.name)}</td><td>${curOdo(t.id)?kmf(curOdo(t.id)):"—"}</td>${svcs.map(s=>{const st=svcStatus(t.id,s);return`<td>${st.state==="none"?'<span class="pill">нет отметки</span>':`<span class="pill ${st.state}">${st.left<0?"−"+kmf(-st.left):kmf(st.left)}</span><small>на ${kmf(st.next)}</small>`}</td>`}).join("")}</tr>`).join("")}</tbody></table></div><p class="note">Сколько км осталось до следующего ТО. Красное — просрочено, жёлтое — пора записываться.</p></section>`:""}`;
+}
+
+let shownCode=null;
+function vOwnerRef(){
+  const trucks=[...D.trucks].sort(byName),drivers=[...D.drivers].sort(byName),routes=[...D.routes].sort(byName),svcs=[...D.services].sort(byName);
+  return`
+  <section class="card">
+    <h2>Водители (${drivers.filter(d=>d.active!==false).length})</h2>
+    <form id="drvForm">
+      <div class="row">
+        <label>Имя<input id="dName" required autocomplete="off" placeholder="Петренко Іван"></label>
+        <label>Ставка за ходку, грн<input id="dRate" required inputmode="decimal" placeholder="1500"></label>
+      </div>
+      <button class="btn" type="submit">Добавить водителя</button>
+    </form>
+    ${drivers.length?`<ul class="list">${drivers.map(d=>`<li class="${d.active===false?"off-li":""}"><div class="li-main"><b>${esc(d.name)}</b><small class="num">${uah(d.rate)} за ходку${d.active===false?" · отключён":""}</small>${d.active!==false?`<span class="code num">${esc(d.code)}</span>`:""}</div>
+      <button class="del" data-rate="${esc(d.id)}">Ставка</button>${d.active!==false?`<button class="del" data-newcode="${esc(d.id)}">Новый код</button><button class="del" data-toggle="${esc(d.id)}">Отключить</button>`:`<button class="del" data-toggle="${esc(d.id)}">Включить</button>`}</li>`).join("")}</ul>`:""}
+    <p class="note">Код водитель вводит один раз в приложении на своём телефоне. «Новый код» или «Отключить» сразу закрывают доступ старому телефону. Новая ставка действует для новых ходок.</p>
+  </section>
+  <section class="card">
+    <h2>Машины (${trucks.filter(t=>t.active!==false).length})</h2>
+    <form id="truckForm">
+      <div class="row">
+        <label>Название или номер<input id="kName" required autocomplete="off" placeholder="DAF AA 1234 KX"></label>
+        <label>Пробег сейчас, км<input id="kOdo" inputmode="numeric" placeholder="необязательно"></label>
+      </div>
+      <button class="btn" type="submit">Добавить машину</button>
+    </form>
+    ${trucks.length?`<ul class="list">${trucks.map(t=>`<li class="${t.active===false?"off-li":""}"><div class="li-main"><b>${esc(t.name)}</b><small class="num">${curOdo(t.id)?kmf(curOdo(t.id)):"пробег неизвестен"}${t.active===false?" · списана":""}</small></div><button class="del" data-truckoff="${esc(t.id)}">${t.active===false?"Вернуть":"Списать"}</button></li>`).join("")}</ul>`:""}
+  </section>
+  <section class="card">
+    <h2>Маршруты (${routes.length})</h2>
+    <form id="routeForm">
+      <div class="row">
+        <label>Маршрут<input id="rtName" required placeholder="Київ — Житомир" autocomplete="off"></label>
+        <label>Стоимость, грн<input id="rtPrice" required inputmode="decimal" placeholder="8000"></label>
+      </div>
+      <button class="btn" type="submit">Добавить маршрут</button>
+    </form>
+    ${routes.length?`<ul class="list">${routes.map(r=>`<li><div class="li-main"><b>${esc(r.name)}</b><small class="num">${uah(r.price)}</small></div><button class="del" data-editprice="${esc(r.id)}">Цена</button>${delBtn("routes",r.id)}</li>`).join("")}</ul>`:""}
+  </section>
+  <section class="card">
+    <h2>Виды ТО (${svcs.length})</h2>
+    <form id="svcForm">
+      <div class="row">
+        <label>Что<input id="sName" required placeholder="Масло двигателя" autocomplete="off"></label>
+        <label>Каждые, км<input id="sEvery" required inputmode="numeric" placeholder="15000"></label>
+        <label>Напомнить за, км<input id="sWarn" inputmode="numeric" placeholder="1000"></label>
+      </div>
+      <button class="btn" type="submit">Добавить вид ТО</button>
+    </form>
+    ${svcs.length?`<ul class="list">${svcs.map(s=>`<li><div class="li-main"><b>${esc(s.name)}</b><small class="num">каждые ${kmf(s.everyKm)} · напомнить за ${kmf(s.warnKm||1000)}</small></div>${delBtn("services",s.id)}</li>`).join("")}</ul>`:""}
+    <p class="note">Примеры: масло 15 000 км, воздушный фильтр 30 000 км, тормозные колодки 60 000 км. Отсчёт идёт от последнего ремонта, где это ТО отмечено галочкой.</p>
+  </section>
+  <section class="card">
+    <h2>Учётная запись</h2>
+    <p class="note">Хозяин: ${esc(user&&user.email)}</p>
+    <div class="row"><button class="btn ghost" data-logout>Выйти</button></div>
+  </section>`;
+}
+
+/* ---------- driver views ---------- */
+function myName(){return D.me[0]?D.me[0].name:""}
+let drvPlace="station";
+function vDrvFuel(){
+  const trucks=D.trucks.filter(t=>t.active!==false).sort(byName);
+  let t0=ls.get("myTruck");if(!trucks.some(t=>t.id===t0))t0=trucks.length===1?trucks[0].id:"";
+  const list=D.fuel.filter(x=>inMonth(x.date)).sort(byDate);
+  const L=list.reduce((s,x)=>s+(+x.liters||0),0);
+  return`
+  <section class="card">
+    <div class="head"><h2>Заправка</h2><span class="note">${esc(myName())}</span></div>
+    <form id="fuelForm">
+      <span class="lbl">Машина</span>
+      ${trucks.length?`<div class="pick">${trucks.map(t=>`<button type="button" data-mytruck="${esc(t.id)}" aria-pressed="${t.id===t0}"><b>${esc(t.name)}</b><small class="num">${curOdo(t.id)?kmf(curOdo(t.id)):"пробег —"}</small></button>`).join("")}</div>`:`<p class="empty">Машин пока нет. Хозяин добавит их у себя.</p>`}
+      <div class="seg" role="radiogroup" aria-label="Где заправился">
+        ${Object.entries(PLACES).map(([k,v])=>`<button type="button" role="radio" aria-checked="${drvPlace===k}" data-place="${k}">${v}</button>`).join("")}
+      </div>
+      <div class="row">
+        <label>Литры<input id="fL" required inputmode="decimal" placeholder="300"></label>
+        <label>Пробег (одометр)<input id="fOdo" required inputmode="numeric" placeholder="${t0&&curOdo(t0)?Math.round(curOdo(t0)):"245300"}"></label>
+      </div>
+      <label>Дата<input type="date" id="fDate" value="${today()}"></label>
+      <button class="btn" type="submit">Записать заправку</button>
+    </form>
+    <p class="note">Без интернета запись сохранится в телефоне и уйдёт хозяину, когда появится связь.</p>
+  </section>
+  <section class="card">
+    <div class="head"><h2>Мои заправки за ${MONTHS[ym.m].toLowerCase()}</h2><span class="li-amt fuel num">${fmt1(L)} л</span></div>
+    ${list.length?fuelTable(list,false):`<p class="empty">Заправок за этот месяц нет.</p>`}
+  </section>`;
+}
+function vDrvPallets(){
+  const list=D.pallets.filter(x=>inMonth(x.date)).sort(byDate);
+  const q=list.reduce((s,x)=>s+(+x.qty||0),0),a=list.reduce((s,x)=>s+(+x.amount||0),0);
+  return`
+  <section class="card">
+    <h2>Сдал европоддоны</h2>
+    <form id="palForm">
+      <div class="row">
+        <label>Количество, шт.<input id="pQty" required inputmode="numeric" placeholder="20"></label>
+        <label>Получил всего, грн<input id="pAmt" required inputmode="decimal" placeholder="3000"></label>
+      </div>
+      <div class="row">
+        <label>Дата<input type="date" id="pDate" value="${today()}"></label>
+        <label>Кому / где<input id="pNote" placeholder="необязательно" autocomplete="off"></label>
+      </div>
+      <button class="btn" type="submit">Записать</button>
+    </form>
+  </section>
+  <section class="card">
+    <div class="head"><h2>За ${MONTHS[ym.m].toLowerCase()}: ${q} шт.</h2><span class="li-amt num">${uah(a)}</span></div>
+    ${list.length?`<ul class="list">${list.map(x=>`<li><div class="li-main"><b class="num">${x.qty} шт.</b><small>${fmtDate(x.date)}${x.note?" · "+esc(x.note):""}</small></div><span class="li-amt num">${uah(x.amount)}</span>${delBtn("pallets",x.id)}</li>`).join("")}</ul>`:`<p class="empty">Записей за этот месяц нет.</p>`}
+  </section>`;
+}
+function vDrvPay(){
+  const list=D.trips.filter(x=>inMonth(x.date)).sort(byDate);
+  const pay=list.reduce((s,x)=>s+(+x.driverPay||0),0);
+  return`
+  <section class="card">
+    <div class="total"><span class="lbl">Мой заработок за ${MONTHS[ym.m].toLowerCase()}</span><span class="big num">${uah(pay)}</span><span class="km num">Ходок: <b>${list.length}</b>${D.me[0]?` · ставка сейчас <b>${uah(D.me[0].rate)}</b> за ходку`:""}</span></div>
+  </section>
+  <section class="card">
+    <h2>Ходки</h2>
+    ${list.length?`<ul class="list">${list.map(x=>`<li><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))}</small></div><span class="li-amt num">${uah(x.driverPay)}</span></li>`).join("")}</ul>`:`<p class="empty">Ходок за этот месяц нет. Их записывает хозяин.</p>`}
+  </section>
+  <section class="card">
+    <h2>Настройки</h2>
+    <label class="switch">Учёт поддонов<input type="checkbox" id="optPallets" ${ls.get("pallets")==="1"?"checked":""}></label>
+    <p class="note">Водитель: ${esc(myName()||"—")}</p>
+    <div class="row"><button class="btn ghost" data-logout>Выйти (понадобится код)</button></div>
+  </section>`;
+}
+
+/* ---------- render ---------- */
+function render(){
+  $("mLabel").textContent=MONTHS[ym.m]+" "+ym.y;
+  document.body.classList.toggle("owner",role==="owner");
+  const v=$("view");
+  const keep={};v.querySelectorAll("input[id]").forEach(i=>{if(i.type!=="date"&&i.type!=="checkbox"&&i.value)keep[i.id]=i.value});
+  if(!role){v.innerHTML=vLogin();Object.entries(keep).forEach(([k,x])=>{const i=$(k);if(i)i.value=x});return}
+  const views=role==="owner"?{sum:vOwnerSum,trips:vOwnerTrips,fuel:vOwnerFuel,repairs:vOwnerRepairs,ref:vOwnerRef}:{fuel:vDrvFuel,pallets:vDrvPallets,pay:vDrvPay};
+  v.innerHTML=(views[tab]||Object.values(views)[0])();
+  Object.entries(keep).forEach(([k,x])=>{const i=$(k);if(i)i.value=x});
+  document.querySelectorAll("#navIn button").forEach(b=>{if(b.dataset.tab===tab)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
+}
+
+/* ---------- events ---------- */
+$("nav").addEventListener("click",e=>{const b=e.target.closest("button[data-tab]");if(!b)return;tab=b.dataset.tab;ls.set("tab."+role,tab);render();window.scrollTo(0,0)});
+function shiftMonth(d){ym.m+=d;if(ym.m<0){ym.m=11;ym.y--}if(ym.m>11){ym.m=0;ym.y++}if(role)monthListeners();render()}
+$("mPrev").onclick=()=>shiftMonth(-1);$("mNext").onclick=()=>shiftMonth(1);
+
+const view=$("view");
+view.addEventListener("change",e=>{
+  const t=e.target;
+  if(t.id==="tTruck"){selTruck=t.value;ls.set("selTruck",selTruck)}
+  if(t.id==="tDriver"){selDriver=t.value;ls.set("selDriver",selDriver)}
+  if(t.id==="rTruck"){selTruck=t.value;ls.set("selTruck",selTruck);const o=$("rOdo");if(o)o.placeholder=curOdo(t.value)?Math.round(curOdo(t.value)):""}
+  if(t.id==="fuelFilter"){fuelFilter=t.value;render()}
+  if(t.id==="optPallets"){ls.set("pallets",t.checked?"1":null);drawNav();toast(t.checked?"Вкладка «Поддоны» включена":"Вкладка «Поддоны» скрыта")}
+});
+view.addEventListener("click",async e=>{
+  const q=s=>e.target.closest(s);
+  let b;
+  if(b=q("[data-lmode]")){loginMode=b.dataset.lmode;ls.set("loginMode",loginMode);loginErr="";render();return}
+  if(q("[data-register]")){ownerLogin(true);return}
+  if(q("[data-reset]")){const em=val("lEmail");if(!em){loginErr="Впишите почту, и я пришлю ссылку для нового пароля";render();return}
+    try{await sendPasswordResetEmail(auth,em);toast("Письмо отправлено на "+em)}catch(err){loginErr=errText(err);render()}return}
+  if(q("[data-logout]")){const x=q("[data-logout]");if(!x.classList.contains("armed")){x.classList.add("armed");x.textContent="Точно выйти?";return}logout();return}
+  if(b=q("[data-place]")){drvPlace=b.dataset.place;document.querySelectorAll("[data-place]").forEach(x=>x.setAttribute("aria-checked",String(x===b)));return}
+  if(b=q("[data-mytruck]")){ls.set("myTruck",b.dataset.mytruck);document.querySelectorAll("[data-mytruck]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));const o=$("fOdo");const c=curOdo(b.dataset.mytruck);if(o)o.placeholder=c?Math.round(c):"";return}
+  if(b=q("[data-route]")){
+    const r=D.routes.find(x=>x.id===b.dataset.route);if(!r)return;
+    const truckId=val("tTruck"),driverId=val("tDriver"),date=val("tripDate")||today();
+    if(!truckId||!driverId){toast("Выберите машину и водителя");return}
+    const dr=D.drivers.find(x=>x.id===driverId);
+    put("trips",{date,ym:ymOf(date),truckId,driverId,routeId:r.id,routeName:r.name,price:+r.price,driverPay:+(dr&&dr.rate)||0});
+    b.classList.add("flash");setTimeout(()=>b.classList.remove("flash"),400);
+    toast("Записано: "+r.name+" · "+driverName(driverId)+", "+fmtDate(date));return;
+  }
+  if(b=q("[data-del]")){
+    if(!b.classList.contains("armed")){document.querySelectorAll(".del.armed").forEach(x=>{x.classList.remove("armed");x.textContent="Удалить"});b.classList.add("armed");b.textContent="Точно?";setTimeout(()=>{if(b.isConnected){b.classList.remove("armed");b.textContent="Удалить"}},3000);return}
+    del(b.dataset.del,b.dataset.id);toast("Удалено");return;
+  }
+  if(b=q("[data-editprice]")||q("[data-rate]")){
+    const isRate=!!b.dataset.rate,id=b.dataset.rate||b.dataset.editprice,x=(isRate?D.drivers:D.routes).find(y=>y.id===id);if(!x)return;
+    const li=b.closest("li");li.innerHTML=`<div class="li-main"><b>${esc(x.name)}</b><small>${isRate?"ставка за ходку":"цена маршрута"}</small></div><input id="ep_${esc(id)}" inputmode="decimal" value="${esc(isRate?x.rate:x.price)}" style="max-width:120px"><button class="del" data-saveprice="${esc(id)}" data-kind="${isRate?"drivers":"routes"}">Сохранить</button>`;
+    li.querySelector("input").focus();return;
+  }
+  if(b=q("[data-saveprice]")){const v=num(val("ep_"+b.dataset.saveprice));if(!(v>=0)){toast("Введите число");return}
+    patch(b.dataset.kind,b.dataset.saveprice,b.dataset.kind==="drivers"?{rate:v}:{price:v});document.activeElement&&document.activeElement.blur();toast("Сохранено");render();return}
+  if(b=q("[data-newcode]")){
+    if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Сменить код?";return}
+    const d=D.drivers.find(x=>x.id===b.dataset.newcode);if(!d)return;const code=newCode();
+    const w=writeBatch(db);if(d.code)w.delete(doc(db,"codes",d.code));w.set(doc(db,"codes",code),{driverId:d.id});w.update(doc(db,"drivers",d.id),{code});track(w.commit());
+    toast("Новый код для "+d.name+": "+code);return;
+  }
+  if(b=q("[data-toggle]")){
+    const d=D.drivers.find(x=>x.id===b.dataset.toggle);if(!d)return;
+    if(d.active!==false){if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Отключить?";return}
+      const w=writeBatch(db);if(d.code)w.delete(doc(db,"codes",d.code));w.update(doc(db,"drivers",d.id),{active:false,code:""});track(w.commit());toast(d.name+" отключён")}
+    else{const code=newCode();const w=writeBatch(db);w.set(doc(db,"codes",code),{driverId:d.id});w.update(doc(db,"drivers",d.id),{active:true,code});track(w.commit());toast(d.name+" включён, код "+code)}
+    return;
+  }
+  if(b=q("[data-truckoff]")){const t=D.trucks.find(x=>x.id===b.dataset.truckoff);if(t)patch("trucks",t.id,{active:t.active===false});return}
+});
+const CODE_ABC="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function newCode(){const a=new Uint32Array(6);crypto.getRandomValues(a);return[...a].map(x=>CODE_ABC[x%CODE_ABC.length]).join("")}
+
+view.addEventListener("submit",e=>{
+  e.preventDefault();const f=e.target;const clear=(...ids)=>ids.forEach(i=>{const el=$(i);if(el)el.value=""});
+  if(f.id==="codeForm"){driverLogin(val("lCode"));return}
+  if(f.id==="ownerForm"){ownerLogin(false);return}
+  if(f.id==="drvForm"){
+    const name=val("dName"),r=num(val("dRate"));if(!name||!(r>=0)){toast("Укажите имя и ставку числом");return}
+    const id=doc(collection(db,"drivers")).id,code=newCode();
+    const w=writeBatch(db);w.set(doc(db,"drivers",id),{name,rate:r,code,active:true,createdAt:Date.now()});w.set(doc(db,"codes",code),{driverId:id});track(w.commit());
+    clear("dName","dRate");toast("Водитель добавлен. Код: "+code);return;
+  }
+  if(f.id==="truckForm"){
+    const name=val("kName"),o=num(val("kOdo"));if(!name){toast("Укажите название");return}
+    const id=put("trucks",{name,active:true});if(o>0)track(setDoc(doc(db,"odo",id),{odo:o,date:today(),at:Date.now()}));
+    clear("kName","kOdo");toast("Машина добавлена");return;
+  }
+  if(f.id==="routeForm"){
+    const name=val("rtName"),price=num(val("rtPrice"));if(!name||!(price>=0)){toast("Укажите маршрут и цену числом");return}
+    put("routes",{name,price});clear("rtName","rtPrice");toast("Маршрут добавлен");return;
+  }
+  if(f.id==="svcForm"){
+    const name=val("sName"),every=num(val("sEvery")),warn=num(val("sWarn"));if(!name||!(every>0)){toast("Укажите название и через сколько км");return}
+    put("services",{name,everyKm:every,warnKm:warn>0?warn:1000});clear("sName","sEvery","sWarn");toast("Вид ТО добавлен");return;
+  }
+  if(f.id==="repForm"){
+    const truckId=val("rTruck"),date=val("rDate")||today();let odo=num(val("rOdo"));const cost=num(val("rCost")),what=val("rWhat");
+    const services=[...f.querySelectorAll('input[name="rSvc"]:checked')].map(x=>x.value);
+    if(!truckId){toast("Выберите машину");return}
+    if(!what&&!services.length){toast("Напишите, что сделано, или отметьте ТО");return}
+    if(!(odo>0))odo=curOdo(truckId);
+    if(services.length&&!(odo>0)){toast("Укажите пробег, от него пойдёт отсчёт ТО");return}
+    put("repairs",{truckId,date,ym:ymOf(date),odo:odo||0,cost:cost>0?cost:0,what,services});bumpOdo(truckId,odo,date);
+    clear("rOdo","rCost","rWhat");f.querySelectorAll('input[name="rSvc"]').forEach(x=>x.checked=false);toast("Ремонт записан");return;
+  }
+  if(f.id==="fuelForm"){
+    const truckId=ls.get("myTruck"),liters=num(val("fL")),odo=num(val("fOdo")),date=val("fDate")||today();
+    if(!truckId||!D.trucks.some(t=>t.id===truckId)){toast("Выберите машину");return}
+    if(!(liters>0)){toast("Укажите литры числом");return}
+    if(!(odo>0)){toast("Укажите пробег");return}
+    const cur=curOdo(truckId);
+    if(cur&&odo<cur&&!f.dataset.okLow){f.dataset.okLow="1";toast("Пробег меньше последнего ("+kmf(cur)+"). Проверьте и нажмите ещё раз");return}
+    delete f.dataset.okLow;
+    put("fuel",{driverId:myDriver,truckId,liters,odo,date,ym:ymOf(date),place:drvPlace});bumpOdo(truckId,odo,date);
+    clear("fL","fOdo");toast("Заправка записана");return;
+  }
+  if(f.id==="palForm"){
+    const qty=num(val("pQty")),amount=num(val("pAmt")),date=val("pDate")||today(),note=val("pNote");
+    if(!(qty>0)||!(amount>=0)){toast("Укажите количество и сумму числом");return}
+    put("pallets",{driverId:myDriver,truckId:ls.get("myTruck")||"",qty,amount,date,ym:ymOf(date),note});clear("pQty","pAmt","pNote");toast("Записано");return;
+  }
+});
+
+/* ---------- start ---------- */
+drawNav();render();
+if(auth){
+  onAuthStateChanged(auth,u=>{
+    if(busy)return; // a login form is mid-flight and will call enter() itself
+    if(!u){if(role){stopAll();role=null;drawNav()}render();return}
+    if(!role)enter(u).catch(e=>toast(errText(e)));
+  });
+}
+})();
+</script>
+</body>
+</html>
