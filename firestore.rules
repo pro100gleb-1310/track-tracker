@@ -1,0 +1,81 @@
+rules_version = '2';
+// Автопарк: один хозяин (почта+пароль) и водители, вошедшие по коду.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOwner() {
+      return signedIn() && exists(/databases/$(database)/documents/meta/owner) && get(/databases/$(database)/documents/meta/owner).data.uid == request.auth.uid;
+    }
+    function member() { return get(/databases/$(database)/documents/members/$(request.auth.uid)).data; }
+    // Водитель: привязан к коду, который до сих пор действителен (хозяин не отключил и не сменил код).
+    function isDriver() {
+      return signedIn() && exists(/databases/$(database)/documents/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/drivers/$(member().driverId)).data.active == true
+        && get(/databases/$(database)/documents/drivers/$(member().driverId)).data.code == member().code;
+    }
+    function myDriverId() { return member().driverId; }
+    function ownsRecord() { return isDriver() && resource.data.driverId == myDriverId(); }
+    function createsOwn() { return isDriver() && request.resource.data.driverId == myDriverId(); }
+
+    // Кто хозяин. Занять место может только вход по почте и только пока оно свободно.
+    match /meta/owner {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.auth.token.firebase.sign_in_provider == "password"
+        && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+    // Код водителя -> id водителя. Читать по одному можно любому вошедшему (так водитель проверяет код).
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow list: if isOwner();
+      allow write: if isOwner();
+    }
+    // Привязка телефона водителя к водителю. Пишет сам водитель, только с действующим кодом.
+    match /members/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow list, delete: if isOwner();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(["driverId", "code", "at"])
+        && get(/databases/$(database)/documents/codes/$(request.resource.data.code)).data.driverId == request.resource.data.driverId
+        && get(/databases/$(database)/documents/drivers/$(request.resource.data.driverId)).data.active == true
+        && get(/databases/$(database)/documents/drivers/$(request.resource.data.driverId)).data.code == request.resource.data.code;
+    }
+
+    match /drivers/{id} {
+      allow read: if isOwner() || (signedIn() && exists(/databases/$(database)/documents/members/$(request.auth.uid)) && member().driverId == id);
+      allow write: if isOwner();
+    }
+    match /trucks/{id} {
+      allow read: if isOwner() || isDriver();
+      allow write: if isOwner();
+    }
+    // Текущий пробег машины. Водитель может только увеличить его (при заправке).
+    match /odo/{truckId} {
+      allow read: if isOwner() || isDriver();
+      allow create: if isOwner() || isDriver();
+      allow update: if isOwner() || (isDriver() && request.resource.data.odo > resource.data.odo);
+      allow delete: if isOwner();
+    }
+    match /routes/{id}   { allow read, write: if isOwner(); }
+    match /services/{id} { allow read, write: if isOwner(); }
+    match /repairs/{id}  { allow read, write: if isOwner(); }
+
+    // Ходки вносит хозяин, водитель видит только свои.
+    match /trips/{id} {
+      allow read: if isOwner() || ownsRecord();
+      allow write: if isOwner();
+    }
+    // Заправки и поддоны: водитель вносит свои, хозяин — любые.
+    match /fuel/{id} {
+      allow read: if isOwner() || ownsRecord();
+      allow create: if isOwner() || createsOwn();
+      allow update, delete: if isOwner() || (ownsRecord() && createsOwnOrDelete());
+    }
+    match /pallets/{id} {
+      allow read: if isOwner() || ownsRecord();
+      allow create: if isOwner() || createsOwn();
+      allow update, delete: if isOwner() || (ownsRecord() && createsOwnOrDelete());
+    }
+    function createsOwnOrDelete() { return request.resource == null || request.resource.data.driverId == myDriverId(); }
+  }
+}

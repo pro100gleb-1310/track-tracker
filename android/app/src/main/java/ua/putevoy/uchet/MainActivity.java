@@ -11,10 +11,28 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 
-/** Shows the same index.html as the Telegram Mini App; records live in this WebView's localStorage on the phone. */
+/**
+ * "Путевой учёт": shows the same index.html as the Telegram Mini App; records live in this WebView's localStorage.
+ * "Автопарк": shows park/index.html from the app's assets under https://appassets.androidplatform.net,
+ * records go to Firebase and wait in the WebView's IndexedDB while offline.
+ */
 public class MainActivity extends Activity {
+    private static final String ASSET_HOST = "appassets.androidplatform.net";
     private WebView web;
+
+    private WebResourceResponse asset(String path) {
+        if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
+        String name = path.substring(1);
+        String mime = name.endsWith(".js") ? "application/javascript" : name.endsWith(".css") ? "text/css"
+                : name.endsWith(".png") ? "image/png" : name.endsWith(".svg") ? "image/svg+xml" : "text/html";
+        try {
+            return new WebResourceResponse(mime, "utf-8", getAssets().open(name));
+        } catch (IOException e) {
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
+        }
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -31,6 +49,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                if (ASSET_HOST.equals(req.getUrl().getHost())) return asset(req.getUrl().getPath());
                 // The Telegram script is useless here and would stall start-up when offline.
                 if ("telegram.org".equals(req.getUrl().getHost())) {
                     return new WebResourceResponse("application/javascript", "utf-8", new ByteArrayInputStream(new byte[0]));
@@ -41,14 +60,14 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri u = req.getUrl();
-                if ("file".equals(u.getScheme())) return false;
+                if ("file".equals(u.getScheme()) || ASSET_HOST.equals(u.getHost())) return false;
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
                 return true;
             }
         });
         setContentView(web);
         if (state != null) web.restoreState(state);
-        else web.loadUrl("file:///android_asset/index.html");
+        else web.loadUrl(BuildConfig.START_URL);
     }
 
     @Override
