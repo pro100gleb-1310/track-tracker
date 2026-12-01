@@ -2,8 +2,8 @@ name: Android APK
 
 on:
   push:
-    branches: [main, claude/project-thread-awcdny]
-    paths: [index.html, android/**, .github/workflows/android.yml]
+    branches: [main, claude/project-thread-0sc2m9]
+    paths: [index.html, park/**, android/**, .github/workflows/android.yml]
   workflow_dispatch:
 
 permissions:
@@ -25,11 +25,15 @@ jobs:
         working-directory: android
         run: gradle --no-daemon assembleRelease
       - name: Rename
-        run: cp android/app/build/outputs/apk/release/app-release.apk putevoy-uchet.apk
+        run: |
+          cp android/app/build/outputs/apk/uchet/release/app-uchet-release.apk putevoy-uchet.apk
+          cp android/app/build/outputs/apk/park/release/app-park-release.apk avtopark.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: putevoy-uchet-apk
-          path: putevoy-uchet.apk
+          name: apks
+          path: |
+            putevoy-uchet.apk
+            avtopark.apk
       - name: Publish to the "android" release (a stable download link for the phone)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
@@ -39,3 +43,12 @@ jobs:
           body: Скачайте putevoy-uchet.apk на телефон и откройте файл, чтобы установить или обновить приложение.
           files: putevoy-uchet.apk
           make_latest: true
+      - name: Publish the fleet app to the "park" release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: park
+          name: Автопарк для Android
+          body: Скачайте avtopark.apk на телефон и откройте файл, чтобы установить или обновить приложение. Одно приложение для хозяина и водителей.
+          files: avtopark.apk
+          make_latest: false
