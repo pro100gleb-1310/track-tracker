@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -21,6 +23,8 @@ import java.io.IOException;
 public class MainActivity extends Activity {
     private static final String ASSET_HOST = "appassets.androidplatform.net";
     private WebView web;
+    private static final int PICK = 7;
+    private ValueCallback<Uri[]> pickCb;
 
     private WebResourceResponse asset(String path) {
         if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
@@ -65,9 +69,30 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        // Lets <input type="file"> open the gallery or camera (photos of documents in "Автопарк").
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (pickCb != null) pickCb.onReceiveValue(null);
+                pickCb = cb;
+                try { startActivityForResult(p.createIntent(), PICK); }
+                catch (Exception e) { pickCb = null; return false; }
+                return true;
+            }
+        });
         setContentView(web);
         if (state != null) web.restoreState(state);
         else web.loadUrl(BuildConfig.START_URL);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (req == PICK && pickCb != null) {
+            pickCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+            pickCb = null;
+            return;
+        }
+        super.onActivityResult(req, res, data);
     }
 
     @Override
