@@ -56,6 +56,8 @@ service cloud.firestore {
       allow update: if isOwner() || (isDriver() && request.resource.data.odo > resource.data.odo);
       allow delete: if isOwner();
     }
+    // Сжатые фото документов машин и водителей (только хозяин).
+    match /docphotos/{id} { allow read, write: if isOwner(); }
     match /routes/{id}   { allow read, write: if isOwner(); }
     match /services/{id} { allow read, write: if isOwner(); }
     match /repairs/{id}  { allow read, write: if isOwner(); }

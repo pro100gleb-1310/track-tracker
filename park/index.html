@@ -120,6 +120,15 @@ select.mini{margin-top:6px;padding:6px 8px;font-size:13px;min-height:0;width:aut
 .docs{flex-basis:100%;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;margin:4px 0 6px;background:var(--bg)}
 .docs ul.list li{padding:8px 0}
 .li-main .chips .pill{font-weight:500}
+label.del{display:inline-flex;align-items:center;cursor:pointer}
+.viewer{position:fixed;inset:0;z-index:20;background:rgba(10,12,14,.88);overflow:auto;padding:max(16px,var(--top)) 16px 24px}
+.viewer[hidden]{display:none}
+.vbar{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#fff;max-width:1000px;margin:0 auto 12px}
+.vbar .btn.ghost{color:#fff;border-color:rgba(255,255,255,.4)}
+.vimgs{display:grid;gap:16px;max-width:1000px;margin:0 auto}
+.vimgs figure{margin:0;background:var(--surface);border-radius:12px;padding:8px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.vimgs img{max-width:100%;max-height:80vh;border-radius:8px;display:block}
+.vimgs figcaption{color:var(--muted);font-size:13px}
 .card.narrow{max-width:720px;width:100%;justify-self:center}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
 .seg button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:10px;background:transparent;color:var(--muted);cursor:pointer}
@@ -503,7 +512,7 @@ let openDocs=null;
 function docsPanel(k,id,docs){
   docs=[...(docs||[])].sort((a,b)=>(a.until||"9999").localeCompare(b.until||"9999"));const list=k==="t"?DOC_T:DOC_D;
   return`<div class="docs">
-    ${docs.length?`<ul class="list">${docs.map(x=>{const st=docState(x);return`<li><div class="li-main"><b>${esc(x.name)}</b><small class="num">${x.num?"№ "+esc(x.num)+" · ":""}${x.until?"до "+fmtDate(x.until)+" · ":""}${docLeft(st)}</small></div>${st.state!=="none"?`<span class="pill ${st.state}">${st.n<0?"истёк":st.state==="over"?"срочно":st.state==="soon"?"скоро":"в порядке"}</span>`:""}<button class="del" data-deldoc="${k}:${esc(id)}:${esc(x.id)}">Удалить</button></li>`}).join("")}</ul>`:`<p class="empty">Документов пока нет.</p>`}
+    ${docs.length?`<ul class="list">${docs.map(x=>{const st=docState(x);return`<li><div class="li-main"><b>${esc(x.name)}</b><small class="num">${x.num?"№ "+esc(x.num)+" · ":""}${x.until?"до "+fmtDate(x.until)+" · ":""}${docLeft(st)}</small></div>${st.state!=="none"?`<span class="pill ${st.state}">${st.n<0?"истёк":st.state==="over"?"срочно":st.state==="soon"?"скоро":"в порядке"}</span>`:""}${(x.photos||[]).length?`<button class="del" data-viewphotos="${k}:${esc(id)}:${esc(x.id)}">Фото (${x.photos.length})</button>`:""}<label class="del">+ Фото<input type="file" accept="image/*" hidden data-photo="${k}:${esc(id)}:${esc(x.id)}"></label><button class="del" data-deldoc="${k}:${esc(id)}:${esc(x.id)}">Удалить</button></li>`}).join("")}</ul>`:`<p class="empty">Документов пока нет.</p>`}
     <form class="docForm" data-k="${k}" data-id="${esc(id)}">
       <div class="row">
         <label>Документ<input name="dn" list="docs_${k}" required autocomplete="off" placeholder="${list[0]}"></label>
@@ -535,6 +544,56 @@ function urgentCard(){
     <p class="note">Красное — сделать сейчас (документ истекает завтра или уже истёк, ТО просрочено). Жёлтое — скоро (документ за ${DOC_WARN} дней, ТО по «напомнить за»).${!D.services.length?" Виды ТО добавьте в «Справочнике», тогда здесь появятся и они.":none?" По некоторым машинам ещё нет отметки о последнем ТО.":""}</p>
   </section>`;
 }
+
+
+/* ---------- document photos: shrunk to a JPEG of ~300 KB and kept in docphotos/{id} (owner only) ---------- */
+function loadImg(file){return new Promise((ok,bad)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{ok(i);URL.revokeObjectURL(u)};i.onerror=()=>{bad(new Error("не удалось открыть картинку"));URL.revokeObjectURL(u)};i.src=u})}
+async function shrink(file){
+  const img=await loadImg(file);let side=1600,out="";
+  for(let step=0;step<8;step++){
+    const k=Math.min(1,side/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement("canvas");
+    c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);
+    const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+    for(const q of [.75,.6,.45]){out=c.toDataURL("image/jpeg",q);if(out.length<400000)return out}
+    side=Math.round(side*.8);
+  }
+  return out;
+}
+const docRef=key=>{const [k,id,did]=key.split(":"),col=k==="t"?"trucks":"drivers",o=D[col].find(x=>x.id===id);return{col,o,did,d:o&&(o.docs||[]).find(x=>x.id===did)}};
+const photoCache={};
+async function addPhoto(key,file){
+  const r=docRef(key);if(!r.d)return;toast("Сжимаю фото…");
+  let data;try{data=await shrink(file)}catch(e){toast("Не получилось: "+e.message);return}
+  const pid=doc(collection(db,"docphotos")).id;photoCache[pid]=data;
+  track(setDoc(doc(db,"docphotos",pid),{data,ref:key,at:Date.now()}));
+  const cur=docRef(key);if(!cur.d)return;
+  patch(cur.col,cur.o.id,{docs:cur.o.docs.map(x=>x.id===cur.did?{...x,photos:[...(x.photos||[]),pid]}:x)});
+  toast("Фото добавлено ("+Math.round(data.length*.75/1024)+" КБ)");
+}
+let viewKey=null;
+async function showPhotos(key){
+  viewKey=key;const r=docRef(key);if(!r.d){closePhotos();return}
+  let v=$("viewer");if(!v){v=document.createElement("div");v.id="viewer";v.className="viewer";document.body.appendChild(v)}
+  const ids=r.d.photos||[];
+  v.innerHTML=`<div class="vbar"><b>${esc(r.d.name)}${r.d.num?" № "+esc(r.d.num):""}</b><button class="btn ghost" data-vclose style="width:auto;padding:8px 14px">Закрыть</button></div>
+    <div class="vimgs">${ids.length?ids.map(pid=>`<figure><img data-pid="${esc(pid)}" alt="Фото: ${esc(r.d.name)}" ${photoCache[pid]?`src="${photoCache[pid]}"`:""}><figcaption>${photoCache[pid]?"":"загружаю…"}</figcaption><button class="del" data-delphoto="${esc(pid)}">Удалить фото</button></figure>`).join(""):`<p class="empty">Фото нет.</p>`}</div>`;
+  v.hidden=false;
+  for(const pid of ids){if(photoCache[pid])continue;
+    try{const s=await getDoc(doc(db,"docphotos",pid));const im=v.querySelector(`img[data-pid="${pid}"]`);if(!im)continue;
+      if(s.exists()){photoCache[pid]=s.data().data;im.src=photoCache[pid];im.nextElementSibling.textContent=""}else im.nextElementSibling.textContent="фото не найдено"}
+    catch(e){const im=v.querySelector(`img[data-pid="${pid}"]`);if(im)im.nextElementSibling.textContent="нет связи, фото загрузится позже"}}
+}
+function closePhotos(){viewKey=null;const v=$("viewer");if(v)v.hidden=true}
+document.addEventListener("click",e=>{
+  const v=$("viewer");if(!v||v.hidden||!v.contains(e.target))return;
+  if(e.target.closest("[data-vclose]")||e.target===v){closePhotos();return}
+  const b=e.target.closest("[data-delphoto]");if(!b)return;
+  if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Точно удалить?";return}
+  const pid=b.dataset.delphoto,r=docRef(viewKey);if(!r.d)return;
+  del("docphotos",pid);patch(r.col,r.o.id,{docs:r.o.docs.map(x=>x.id===r.did?{...x,photos:(x.photos||[]).filter(p=>p!==pid)}:x)});
+  r.d.photos=(r.d.photos||[]).filter(p=>p!==pid);toast("Фото удалено");showPhotos(viewKey);
+});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closePhotos()});
 
 /* ---------- owner views ---------- */
 function monthData(){
@@ -931,6 +990,7 @@ view.addEventListener("change",e=>{
   if(t.id==="tDriver"){selDriver=t.value;ls.set("selDriver",selDriver)}
   if(t.id==="oTruck"){selTruck=t.value;ls.set("selTruck",selTruck);const o=$("oOdo");if(o)o.placeholder=curOdo(t.value)?Math.round(curOdo(t.value)):"необязательно"}
   if(t.id==="rTruck"){selTruck=t.value;ls.set("selTruck",selTruck);const o=$("rOdo");if(o)o.placeholder=curOdo(t.value)?Math.round(curOdo(t.value)):""}
+  if(t.dataset.photo&&t.files&&t.files[0]){addPhoto(t.dataset.photo,t.files[0]);t.value="";return}
   if(t.dataset.assign&&t.value){patch("drivers",t.value,{truckId:t.dataset.assign});toast(driverName(t.value)+" закреплён за "+truckName(t.dataset.assign));return}
   if(t.id==="fTruck"){pickTruck=t.value;ls.set("myTruck",t.value);const o=$("fOdo");const c=curOdo(t.value);if(o)o.placeholder=c?Math.round(c):"";return}
   if(t.id==="cardDrv"){cardDrv=t.value;ls.set("cardDrv",cardDrv);drvListeners();render()}
@@ -972,10 +1032,12 @@ view.addEventListener("click",async e=>{
     if(cardDrv===d.id){cardDrv="";ls.set("cardDrv",null)}
     toast(d.name+" удалён");return;
   }
+  if(b=q("[data-viewphotos]")){showPhotos(b.dataset.viewphotos);return}
   if(b=q("[data-docs]")){openDocs=openDocs===b.dataset.docs?null:b.dataset.docs;render();return}
   if(b=q("[data-deldoc]")){
     if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Точно?";setTimeout(()=>{if(b.isConnected){b.classList.remove("armed");b.textContent="Удалить"}},3000);return}
     const [k,id,did]=b.dataset.deldoc.split(":"),col=k==="t"?"trucks":"drivers",o=D[col].find(x=>x.id===id);if(!o)return;
+    ((o.docs||[]).find(x=>x.id===did)?.photos||[]).forEach(pid=>del("docphotos",pid));
     patch(col,id,{docs:(o.docs||[]).filter(x=>x.id!==did)});toast("Документ удалён");return;
   }
   if(b=q("[data-fueltruck]")){fuelTruck=b.dataset.fueltruck;render();window.scrollTo(0,0);return}
