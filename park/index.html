@@ -492,18 +492,18 @@ function revoked(){toast("Хозяин отключил этот код. Поп�
 
 
 /* ---------- documents (truck / driver) with expiry dates ---------- */
-const DOC_WARN=30;
+const DOC_WARN=5,DOC_RED=1; /* yellow from 5 days left, red from 1 day left and after expiry */
 const DOC_T=["Техпаспорт","Страховой полис (ОСЦПВ)","Техосмотр","Тахограф","Зелёная карта","КАСКО","Лицензия на перевозки","Карта водителя"];
 const DOC_D=["Водительское удостоверение","Медсправка","Санитарная книжка","Карта водителя (тахограф)","Загранпаспорт","Виза"];
 const daysTo=d=>{if(!d)return null;const a=new Date(d+"T00:00:00"),b=new Date(today()+"T00:00:00");return Math.round((a-b)/864e5)};
-function docState(x){const n=daysTo(x.until);return n==null?{state:"none",n}:n<0?{state:"over",n}:n<=DOC_WARN?{state:"soon",n}:{state:"ok",n}}
+function docState(x){const n=daysTo(x.until);return n==null?{state:"none",n}:n<=DOC_RED?{state:"over",n}:n<=DOC_WARN?{state:"soon",n}:{state:"ok",n}}
 const docLeft=st=>st.state==="none"?"бессрочно":st.n<0?"истёк "+(-st.n)+" "+plural(-st.n,"день","дня","дней")+" назад":st.n===0?"истекает сегодня":"осталось "+st.n+" "+plural(st.n,"день","дня","дней");
 function docChips(docs){docs=docs||[];if(!docs.length)return"";return`<div class="chips">${docs.map(x=>{const st=docState(x);return`<span class="pill ${st.state==="none"?"":st.state}" title="${esc(docLeft(st))}">${esc(x.name)}${x.until?" · до "+fmtDate(x.until):""}</span>`}).join("")}</div>`}
 let openDocs=null;
 function docsPanel(k,id,docs){
   docs=[...(docs||[])].sort((a,b)=>(a.until||"9999").localeCompare(b.until||"9999"));const list=k==="t"?DOC_T:DOC_D;
   return`<div class="docs">
-    ${docs.length?`<ul class="list">${docs.map(x=>{const st=docState(x);return`<li><div class="li-main"><b>${esc(x.name)}</b><small class="num">${x.num?"№ "+esc(x.num)+" · ":""}${x.until?"до "+fmtDate(x.until)+" · ":""}${docLeft(st)}</small></div>${st.state!=="none"?`<span class="pill ${st.state}">${st.state==="over"?"истёк":st.state==="soon"?"скоро":"в порядке"}</span>`:""}<button class="del" data-deldoc="${k}:${esc(id)}:${esc(x.id)}">Удалить</button></li>`}).join("")}</ul>`:`<p class="empty">Документов пока нет.</p>`}
+    ${docs.length?`<ul class="list">${docs.map(x=>{const st=docState(x);return`<li><div class="li-main"><b>${esc(x.name)}</b><small class="num">${x.num?"№ "+esc(x.num)+" · ":""}${x.until?"до "+fmtDate(x.until)+" · ":""}${docLeft(st)}</small></div>${st.state!=="none"?`<span class="pill ${st.state}">${st.n<0?"истёк":st.state==="over"?"срочно":st.state==="soon"?"скоро":"в порядке"}</span>`:""}<button class="del" data-deldoc="${k}:${esc(id)}:${esc(x.id)}">Удалить</button></li>`}).join("")}</ul>`:`<p class="empty">Документов пока нет.</p>`}
     <form class="docForm" data-k="${k}" data-id="${esc(id)}">
       <div class="row">
         <label>Документ<input name="dn" list="docs_${k}" required autocomplete="off" placeholder="${list[0]}"></label>
@@ -512,7 +512,7 @@ function docsPanel(k,id,docs){
       </div>
       <datalist id="docs_${k}">${list.map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
       <button class="btn ghost" type="submit">Добавить документ</button>
-      <p class="note">Название можно выбрать из подсказок или написать своё. Если срока нет (например, техпаспорт), дату оставьте пустой. Напоминание появится в «Обзоре» за ${DOC_WARN} дней до конца срока.</p>
+      <p class="note">Название можно выбрать из подсказок или написать своё. Если срока нет (например, техпаспорт), дату оставьте пустой. Жёлтая метка появится за ${DOC_WARN} дней до конца срока, красная за ${DOC_RED} день. Всё срочное собрано в «Обзоре».</p>
     </form>
   </div>`;
 }
@@ -522,11 +522,17 @@ function docAlerts(){
   liveDrivers().filter(d=>d.active!==false).forEach(d=>(d.docs||[]).forEach(x=>{const st=docState(x);if(st.state==="over"||st.state==="soon")out.push({who:esc(d.name),x,st,go:"ref"})}));
   return out.sort((a,b)=>a.st.n-b.st.n);
 }
-function docAlertCard(){
-  const a=docAlerts();if(!a.length)return"";
-  return`<section class="card alert${a.some(x=>x.st.state==="over")?" over":""}">
-    <div class="head"><h2>Документы</h2><span class="note">${a.length} ${plural(a.length,"напоминание","напоминания","напоминаний")}</span></div>
-    <ul class="list">${a.map(({who,x,st})=>`<li><div class="li-main"><b>${who}</b><small class="num">${esc(x.name)}${x.num?" № "+esc(x.num):""} · до ${fmtDate(x.until)}</small></div><span class="pill ${st.state} num">${st.n<0?"истёк":st.n===0?"сегодня":"через "+st.n+" дн."}</span></li>`).join("")}</ul>
+/* One list of what needs attention, most urgent first: red before yellow; inside each, documents by days left, then maintenance by km left. */
+function urgentCard(){
+  const items=[];
+  docAlerts().forEach(({who,x,st})=>items.push({red:st.state==="over",key:st.n,html:`<li><div class="li-main"><b>${who}</b><small class="num">Документ: ${esc(x.name)}${x.num?" № "+esc(x.num):""} · до ${fmtDate(x.until)}</small></div><span class="pill ${st.state} num">${st.n<0?"истёк":st.n===0?"сегодня":st.n===1?"завтра":"через "+st.n+" дн."}</span></li>`}));
+  alerts().forEach(({t,s,st})=>items.push({red:st.state==="over",key:1000+st.left,html:`<li><div class="li-main"><b>${tk(t.id)}</b><small class="num">ТО: ${esc(s.name)} · сейчас ${kmf(st.cur)} · делать на ${kmf(st.next)}</small></div><span class="pill ${st.state} num">${st.left<0?"просрочено на "+kmf(-st.left):"через "+kmf(st.left)}</span></li>`}));
+  items.sort((a,b)=>(b.red-a.red)||(a.key-b.key));
+  const none=D.services.length&&D.trucks.some(t=>t.active!==false&&D.services.some(s=>svcStatus(t.id,s).state==="none"));
+  return`<section class="card alert${items.some(x=>x.red)?" over":""}">
+    <div class="head"><h2>Срочные задачи</h2><span class="note">${items.length?items.length+" "+plural(items.length,"задача","задачи","задач"):"всё в порядке"}</span></div>
+    ${items.length?`<ul class="list">${items.map(x=>x.html).join("")}</ul>`:`<p class="empty">Ничего срочного: документы в порядке, ТО по пробегу не подошло.</p>`}
+    <p class="note">Красное — сделать сейчас (документ истекает завтра или уже истёк, ТО просрочено). Жёлтое — скоро (документ за ${DOC_WARN} дней, ТО по «напомнить за»).${!D.services.length?" Виды ТО добавьте в «Справочнике», тогда здесь появятся и они.":none?" По некоторым машинам ещё нет отметки о последнем ТО.":""}</p>
   </section>`;
 }
 
@@ -535,15 +541,6 @@ function monthData(){
   const all=D.trips.filter(x=>inMonth(x.date)),trips=all.filter(x=>!isBonus(x)),bonus=all.filter(isBonus),fuel=D.fuel.filter(x=>inMonth(x.date)),rep=D.repairs.filter(x=>inMonth(x.date));
   const iv=intervals().filter(x=>inMonth(x.f.date));
   return{trips,bonus,fuel,rep,iv};
-}
-function alertCard(){
-  const a=alerts();const none=D.trucks.length&&D.services.length&&D.trucks.some(t=>t.active!==false&&D.services.some(s=>svcStatus(t.id,s).state==="none"));
-  if(!D.services.length)return`<section class="card"><h2>ТО по пробегу</h2><p class="empty">Видов ТО пока нет. Добавьте их в «Справочнике» (например, «Масло — каждые 15 000 км»), и здесь появятся напоминания.</p></section>`;
-  return`<section class="card alert${a.some(x=>x.st.state==="over")?" over":""}">
-    <div class="head"><h2>ТО по пробегу</h2><span class="note">${a.length?a.length+" "+plural(a.length,"напоминание","напоминания","напоминаний"):"всё в порядке"}</span></div>
-    ${a.length?`<ul class="list">${a.map(({t,s,st})=>`<li><div class="li-main"><b>${esc(t.name)} · ${esc(s.name)}</b><small class="num">${t.model?esc(t.model)+" · ":""}сейчас ${kmf(st.cur)} · делать на ${kmf(st.next)}</small></div><span class="pill ${st.state} num">${st.left<0?"просрочено на "+kmf(-st.left):"через "+kmf(st.left)}</span></li>`).join("")}</ul>`:`<p class="empty">Ближайших ТО нет.</p>`}
-    ${none?`<p class="note">По некоторым машинам ещё нет отметки о последнем ТО, отсчёт начнётся после первого ремонта с галочкой. Полная таблица на вкладке «Ремонты».</p>`:""}
-  </section>`;
 }
 function vOwnerSum(){
   const M=monthData();const sum=(a,k)=>a.reduce((s,x)=>s+(+x[k]||0),0);
@@ -568,7 +565,7 @@ function vOwnerSum(){
       <div class="stat fuel"><small>Заправки · ${M.fuel.length} · не вычитаются из дохода</small><span class="v num">${fmt1(sum(M.fuel,"liters"))} л</span></div>
     </div>
   </section>
-  ${docAlertCard()}${alertCard()}
+  ${urgentCard()}
   <section class="card">
     <h2>По машинам</h2>
     ${tRows.length?`<div class="tscroll"><table class="rtab num"><thead><tr><th>Машина</th><th>Ходки</th><th>Доход</th><th>Расход</th></tr></thead><tbody>${tRows.map(x=>`<tr><td>${tk(x.id)}</td><td>${x.n}</td><td>${uah(x.inc)}</td><td>${r(x.ivL,x.km)}<small>${x.km?kmf(x.km)+" · ":""}${fmt1(x.lAll)} л</small></td></tr>`).join("")}</tbody></table></div>`:`<p class="empty">За этот месяц записей нет.</p>`}
