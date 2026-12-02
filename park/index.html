@@ -69,6 +69,8 @@ input{font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1p
 input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 14px;background:var(--accent);color:var(--accent-ink);cursor:pointer}
 .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--fg);font-weight:500}
+.big.low{color:#b7791f}.big.neg{color:var(--bad)}
+h3.sub{font-size:14px;margin:18px 0 4px}
 .btn.back{width:auto;padding:8px 14px;margin-bottom:12px}
 .btn:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
 ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
@@ -284,6 +286,52 @@ function listen(key,q,single){
   });
 }
 function stopAll(){Object.keys(unsub).forEach(k=>{unsub[k]();delete unsub[k]});Object.keys(D).forEach(k=>D[k]=[])}
+/* ---------- запас топлива на гараже ----------
+   stock: {kind:"in"|"set", liters, price, date, createdAt}. "in" — закупка, "set" — замер (фактический остаток).
+   Остаток = последний замер (или 0) + закупки после него − заправки с местом «Гараж» после него. */
+let gFrom=null;
+const after=(x,s)=>x.date>s.date||(x.date===s.date&&(+x.createdAt||0)>(+s.createdAt||0));
+function garage(){
+  const st=[...(D.stock||[])].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(+a.createdAt||0)-(+b.createdAt||0));
+  if(!st.length)return null;
+  const sets=st.filter(x=>x.kind==="set"),last=sets[sets.length-1];
+  const ins=st.filter(x=>x.kind!=="set"&&(!last||after(x,last)));
+  const used=(D.gfuel||[]).filter(x=>x.place==="garage"&&(last?after(x,last):x.date>=st[0].date));
+  const sumL=l=>l.reduce((s,x)=>s+(+x.liters||0),0);
+  return{left:(last?+last.liters||0:0)+sumL(ins)-sumL(used),last,ins,used,from:last?last.date:st[0].date,all:st};
+}
+function syncGarage(){
+  if(role!=="owner")return;
+  const st=D.stock||[];if(!st.length){if(gFrom!==""){gFrom="";unsub.gfuel&&(unsub.gfuel(),delete unsub.gfuel);D.gfuel=[]}return}
+  const sets=st.filter(x=>x.kind==="set").map(x=>x.date).sort(),from=sets.length?sets[sets.length-1]:st.map(x=>x.date).sort()[0];
+  if(from===gFrom)return;gFrom=from;D.gfuel=D.gfuel||[];
+  listen("gfuel",query(collection(db,"fuel"),where("date",">=",from)));
+}
+const GLOW=500;
+function garageCard(full){
+  const g=garage();
+  const head=g?`<div class="total"><span class="lbl">Запас топлива на гараже</span><span class="big num ${g.left<0?"neg":g.left<GLOW?"low":""}">${fmt1(g.left)} л</span><span class="km num">${g.last?"по замеру "+fmtDate(g.last.date)+": "+fmt1(+g.last.liters||0)+" л · ":""}закуплено ${fmt1(g.ins.reduce((s,x)=>s+(+x.liters||0),0))} л · заправлено с гаража ${fmt1(g.used.reduce((s,x)=>s+(+x.liters||0),0))} л${g.last?"":" с "+fmtDate(g.from)}</span></div>`
+    :`<div class="total"><span class="lbl">Запас топлива на гараже</span><span class="big num">—</span><span class="km">Внесите закупку топлива или замер остатка, и дальше каждая заправка с местом «Гараж» будет вычитаться из запаса.</span></div>`;
+  if(!full)return`<section class="card"><button class="rowbtn" data-gotab="fuel">${head}<span class="chev" aria-hidden="true">›</span></button></section>`;
+  const sumL=l=>l.reduce((s,x)=>s+(+x.liters||0),0);
+  const mon=(g?g.all:[]).filter(x=>inMonth(x.date)).reverse();
+  return`
+  <section class="card wide">
+    ${head}
+    <form id="stockForm">
+      <div class="seg" role="radiogroup" aria-label="Что вносим">${[["in","Закупка"],["set","Замер остатка"]].map(([k,v])=>`<button type="button" role="radio" aria-checked="${stockKind===k}" data-stockkind="${k}">${v}</button>`).join("")}</div>
+      <div class="row">
+        <label>${stockKind==="set"?"Сейчас на гараже, л":"Литры"}<input id="gL" required inputmode="decimal" placeholder="${stockKind==="set"?"2400":"5000"}"></label>
+        ${stockKind==="in"?`<label>Цена за литр, грн<input id="gPrice" inputmode="decimal" placeholder="необязательно"></label>`:""}
+        <label>Дата<input type="date" id="gDate" value="${today()}"></label>
+      </div>
+      <button class="btn" type="submit">${stockKind==="set"?"Записать замер":"Записать закупку"}</button>
+    </form>
+    ${mon.length?`<h3 class="sub">Закупки и замеры за ${MONTHS[ym.m].toLowerCase()}</h3><ul class="list">${mon.map(x=>`<li><div class="li-main"><b>${x.kind==="set"?"Замер остатка":"Закупка"}</b><small class="num">${fmtDate(x.date)}${+x.price?" · "+uah(x.price)+"/л · всего "+uah(Math.round(x.price*x.liters)):""}</small></div><span class="li-amt num">${x.kind==="set"?"":"+"}${fmt1(+x.liters||0)} л</span>${delBtn("stock",x.id)}</li>`).join("")}</ul>${(()=>{const b=mon.filter(x=>x.kind!=="set");return b.length?`<p class="note num">Закуплено за месяц: ${fmt1(sumL(b))} л${b.some(x=>+x.price)?" на "+uah(Math.round(b.reduce((s,x)=>s+(+x.price||0)*(+x.liters||0),0))):""}</p>`:""})()}`:""}
+    <p class="note">Закупка добавляет литры в запас. Каждая заправка с местом «Гараж», от водителя или от вас, вычитается сама. «Замер остатка» — если перемеряли бак на гараже: остаток станет таким, как вы записали, и дальше считается от него.${g&&g.left<0?" Остаток ушёл в минус: вероятно, не внесена закупка или нужен замер.":""}</p>
+  </section>`;
+}
+let stockKind="in";
 function monthListeners(){
   const yms=[prevYm(),curYm()];
   if(role==="owner"){
@@ -319,7 +367,7 @@ function drvListeners(){
 function startListeners(){
   stopAll();
   if(role==="owner"){
-    ["trucks","drivers","routes","services","repairs","odo"].forEach(c=>listen(c,collection(db,c)));
+    ["trucks","drivers","routes","services","repairs","odo","stock"].forEach(c=>listen(c,collection(db,c)));gFrom=null;
     drvListeners();
   }else{
     listen("trucks",collection(db,"trucks"));listen("odo",collection(db,"odo"));
@@ -626,6 +674,7 @@ function vOwnerSum(){
     </div>
   </section>
   ${urgentCard()}
+  ${garageCard(false)}
   <section class="card">
     <h2>По машинам</h2>
     ${tRows.length?`<div class="tscroll"><table class="rtab num"><thead><tr><th>Машина</th><th>Ходки</th><th>Доход</th><th>Расход</th></tr></thead><tbody>${tRows.map(x=>`<tr><td>${tk(x.id)}</td><td>${x.n}</td><td>${uah(x.inc)}</td><td>${r(x.ivL,x.km)}<small>${x.km?kmf(x.km)+" · ":""}${fmt1(x.lAll)} л</small></td></tr>`).join("")}</tbody></table></div>`:`<p class="empty">За этот месяц записей нет.</p>`}
@@ -760,9 +809,10 @@ function vOwnerFuel(){
   </section>`+form;
   }
   fuelTruck="";
+  const gcard=garageCard(true);
   const all=[...D.trucks].filter(t=>t.active!==false||D.fuel.some(x=>x.truckId===t.id&&inMonth(x.date))).sort(byName);
   const monthL=sum(D.fuel.filter(x=>inMonth(x.date)),"liters");
-  return`
+  return gcard+`
   <section class="card wide">
     <div class="head"><h2>Заправки по машинам</h2><span class="li-amt fuel num">${fmt1(monthL)} л за ${MONTHS[ym.m].toLowerCase()}</span></div>
     ${all.length?`<ul class="list">${all.map(t=>{const fs=D.fuel.filter(x=>x.truckId===t.id).sort(byDate),last=fs[0],mon=fs.filter(x=>inMonth(x.date));
@@ -978,6 +1028,7 @@ function render(){
   const v=$("view");
   const keep={};v.querySelectorAll("input[id]").forEach(i=>{if(i.type!=="date"&&i.type!=="checkbox"&&i.value)keep[i.id]=i.value});
   if(!role){v.innerHTML=vLogin();Object.entries(keep).forEach(([k,x])=>{const i=$(k);if(i)i.value=x});return}
+  syncGarage();
   const views=role==="owner"?{sum:vOwnerSum,drv:vOwnerDrv,trucks:vOwnerTrucks,trips:vOwnerTrips,fuel:vOwnerFuel,repairs:vOwnerRepairs,ref:vOwnerRef}:{fuel:vDrvFuel,mytrips:vDrvTrips,pallets:vDrvPallets,set:vDrvSet};
   v.innerHTML=(views[tab]||Object.values(views)[0])();
   Object.entries(keep).forEach(([k,x])=>{const i=$(k);if(i)i.value=x});
@@ -1050,6 +1101,8 @@ view.addEventListener("click",async e=>{
   }
   if(b=q("[data-fueltruck]")){fuelTruck=b.dataset.fueltruck;render();window.scrollTo(0,0);return}
   if(q("[data-fuelback]")){fuelTruck="";render();return}
+  if(b=q("[data-stockkind]")){stockKind=b.dataset.stockkind;render();const i=$("gL");i&&i.focus();return}
+  if(b=q("[data-gotab]")){tab=b.dataset.gotab;ls.set("tab."+role,tab);fuelTruck="";render();window.scrollTo(0,0);return}
   if(b=q("[data-newcode]")){
     if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Сменить код?";return}
     const d=D.drivers.find(x=>x.id===b.dataset.newcode);if(!d)return;const code=newCode();
@@ -1124,6 +1177,12 @@ view.addEventListener("submit",e=>{
     if(services.length&&!(odo>0)){toast("Укажите пробег, от него пойдёт отсчёт ТО");return}
     put("repairs",{truckId,date,ym:ymOf(date),odo:odo||0,cost:cost>0?cost:0,what,services});bumpOdo(truckId,odo,date);
     clear("rOdo","rCost","rWhat");f.querySelectorAll('input[name="rSvc"]').forEach(x=>x.checked=false);toast("Ремонт записан");return;
+  }
+  if(f.id==="stockForm"){
+    const liters=num(val("gL")),price=stockKind==="in"?num(val("gPrice")):0,date=val("gDate")||today();
+    if(!(liters>=0)||(stockKind==="in"&&!(liters>0))){toast("Укажите литры числом");return}
+    put("stock",{kind:stockKind,liters,price:price>0?price:0,date,ym:ymOf(date)});
+    clear("gL","gPrice");toast(stockKind==="set"?"Замер записан":"Закупка записана: +"+fmt1(liters)+" л");return;
   }
   if(f.id==="ownFuelForm"){
     const truckId=val("oTruck"),driverId=val("oDriver"),liters=num(val("oL")),odo=num(val("oOdo")),date=val("oDate")||today();

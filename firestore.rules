@@ -58,6 +58,8 @@ service cloud.firestore {
     }
     // Сжатые фото документов машин и водителей (только хозяин).
     match /docphotos/{id} { allow read, write: if isOwner(); }
+    // Запас топлива на гараже: закупки и замеры (только хозяин).
+    match /stock/{id} { allow read, write: if isOwner(); }
     match /routes/{id}   { allow read, write: if isOwner(); }
     match /services/{id} { allow read, write: if isOwner(); }
     match /repairs/{id}  { allow read, write: if isOwner(); }
