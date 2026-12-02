@@ -109,6 +109,7 @@ select.mini{margin-top:6px;padding:6px 8px;font-size:13px;min-height:0;width:aut
 .chip button{border:0;background:transparent;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:50%}
 .chips select.mini{margin-top:0}
 @media (max-width:520px){body.owner nav .in{gap:0}body.owner nav button{font-size:10px;letter-spacing:-.2px;padding:7px 0}body.owner nav button svg{width:20px;height:20px}}
+.li-amt.good{color:var(--good)}
 .card.narrow{max-width:720px;width:100%;justify-self:center}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
 .seg button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:10px;background:transparent;color:var(--muted);cursor:pointer}
@@ -316,6 +317,7 @@ function rp(r,truckId){
   if(filled(r.price))return{price:+r.price||0,pay:+r.driverPay||0};
   return null;
 }
+const isBonus=x=>x.kind==="bonus";
 const truckName=id=>{const t=D.trucks.find(x=>x.id===id);return t?t.name:"—"};
 const driverName=id=>{const t=D.drivers.find(x=>x.id===id);return t?t.name:"—"};
 function curOdo(truckId){
@@ -475,9 +477,9 @@ function revoked(){toast("Хозяин отключил этот код. Поп�
 
 /* ---------- owner views ---------- */
 function monthData(){
-  const trips=D.trips.filter(x=>inMonth(x.date)),fuel=D.fuel.filter(x=>inMonth(x.date)),rep=D.repairs.filter(x=>inMonth(x.date));
+  const all=D.trips.filter(x=>inMonth(x.date)),trips=all.filter(x=>!isBonus(x)),bonus=all.filter(isBonus),fuel=D.fuel.filter(x=>inMonth(x.date)),rep=D.repairs.filter(x=>inMonth(x.date));
   const iv=intervals().filter(x=>inMonth(x.f.date));
-  return{trips,fuel,rep,iv};
+  return{trips,bonus,fuel,rep,iv};
 }
 function alertCard(){
   const a=alerts();const none=D.trucks.length&&D.services.length&&D.trucks.some(t=>t.active!==false&&D.services.some(s=>svcStatus(t.id,s).state==="none"));
@@ -494,8 +496,9 @@ function vOwnerSum(){
   const row=()=>({n:0,inc:0,pay:0,km:0,l:0,lAll:0,ivL:0});
   const T={},Dr={};
   M.trips.forEach(x=>{const t=T[x.truckId]=T[x.truckId]||row(),d=Dr[x.driverId]=Dr[x.driverId]||row();t.n++;d.n++;t.inc+=+x.price||0;d.inc+=+x.price||0;d.pay+=+x.driverPay||0});
-  M.fuel.forEach(x=>{(T[x.truckId]=T[x.truckId]||row()).lAll+=+x.liters||0;(Dr[x.driverId]=Dr[x.driverId]||row()).lAll+=+x.liters||0});
-  M.iv.forEach(x=>{const t=T[x.f.truckId],d=Dr[x.f.driverId]=Dr[x.f.driverId]||row();t.km+=x.km;t.ivL+=x.l;d.km+=x.km;d.ivL+=x.l});
+  M.bonus.forEach(x=>{(Dr[x.driverId]=Dr[x.driverId]||row()).pay+=+x.driverPay||0});
+  M.fuel.forEach(x=>{(T[x.truckId]=T[x.truckId]||row()).lAll+=+x.liters||0;if(x.driverId)(Dr[x.driverId]=Dr[x.driverId]||row()).lAll+=+x.liters||0});
+  M.iv.forEach(x=>{const t=T[x.f.truckId];t.km+=x.km;t.ivL+=x.l;if(x.f.driverId){const d=Dr[x.f.driverId]=Dr[x.f.driverId]||row();d.km+=x.km;d.ivL+=x.l}});
   const tRows=Object.entries(T).map(([id,v])=>({name:truckName(id),...v})).sort(byName);
   const dRows=Object.entries(Dr).map(([id,v])=>({id,name:driverName(id),...v})).sort(byName);
   const allKm=tRows.reduce((s,x)=>s+x.km,0),allL=tRows.reduce((s,x)=>s+x.ivL,0);
@@ -505,7 +508,7 @@ function vOwnerSum(){
     <div class="total"><span class="lbl">Доход за месяц</span><span class="big num">${uah(inc)}</span><span class="km num">Пробег парка: <b>${allKm?kmf(allKm):"—"}</b> · средний расход <b>${allKm?r(allL,allKm)+" л/100 км":"—"}</b></span></div>
     <div class="split">
       <div class="stat"><small>Ходки · ${M.trips.length} шт.</small><span class="v num">${uah(inc)}</span></div>
-      <div class="stat"><small>Водителям за ходки</small><span class="v num">${uah(pay)}</span></div>
+      <div class="stat"><small>Водителям${M.bonus.length?" · с поощрениями":" за ходки"}</small><span class="v num">${uah(pay+sum(M.bonus,"driverPay"))}</span></div>
       <div class="stat"><small>Ремонты · ${M.rep.length}</small><span class="v num">${uah(rep)}</span></div>
       <div class="stat fuel"><small>Заправки · ${M.fuel.length} · не вычитаются из дохода</small><span class="v num">${fmt1(sum(M.fuel,"liters"))} л</span></div>
     </div>
@@ -528,7 +531,7 @@ function vOwnerDrv(){
   if(!drivers.length)return`<section class="card wide"><h2>Водители</h2><p class="empty">Водителей пока нет. Добавьте их в «Справочнике».</p></section>`;
   if(!drivers.some(d=>d.id===cardDrv)){cardDrv=drivers[0].id;ls.set("cardDrv",cardDrv);drvListeners()}
   const [a,b]=cardRange(),inR=x=>x.date>=a&&x.date<=b;
-  const trips=cardKeys("dvt").flatMap(k=>D[k]).filter(inR).sort(byDate),fuel=cardKeys("dvf").flatMap(k=>D[k]).filter(inR).sort(byDate);
+  const allT=cardKeys("dvt").flatMap(k=>D[k]).filter(inR).sort(byDate),trips=allT.filter(x=>!isBonus(x)),bon=allT.filter(isBonus),fuel=cardKeys("dvf").flatMap(k=>D[k]).filter(inR).sort(byDate);
   const seen=new Set(),src=[...fuel,...D.fuel].filter(x=>!seen.has(x.id)&&seen.add(x.id));
   const iv=intervals(src).filter(x=>x.f.driverId===cardDrv&&inR(x.f));
   const sum=(l,k)=>l.reduce((s,x)=>s+(+x[k]||0),0),km=sum(iv,"km"),ivL=sum(iv,"l");
@@ -541,7 +544,7 @@ function vOwnerDrv(){
       <label>Период<select id="cardPer">${opts(PERIODS,cardPer)}</select></label>
       ${cardPer==="c"?`<label>С<input type="date" id="cardFrom" value="${a}"></label><label>По<input type="date" id="cardTo" value="${b}"></label>`:""}
     </div>
-    <div class="total"><span class="lbl">${esc(d?d.name:"")} · ${fmtDate(a)} – ${fmtDate(b)}</span><span class="big num">${uah(sum(trips,"driverPay"))}</span><span class="km num">заработок водителя за ходки</span></div>
+    <div class="total"><span class="lbl">${esc(d?d.name:"")} · ${fmtDate(a)} – ${fmtDate(b)}</span><span class="big num">${uah(sum(allT,"driverPay"))}</span><span class="km num">заработок водителя${bon.length?": ходки "+uah(sum(trips,"driverPay"))+" + поощрения "+uah(sum(bon,"driverPay")):" за ходки"}</span></div>
     <div class="split">
       <div class="stat"><small>Ходки · ${trips.length} шт.</small><span class="v num">${uah(sum(trips,"price"))}</span></div>
       <div class="stat"><small>Средний расход${km?" · "+kmf(km):""}</small><span class="v num">${km?fmt1(rate(ivL,km))+" л/100 км":"—"}</span></div>
@@ -553,6 +556,7 @@ function vOwnerDrv(){
     ${Object.keys(byTruck).length>1?`<p class="note num">${Object.entries(byTruck).map(([id,v])=>esc(truckName(id))+": "+v.n+" · "+uah(v.inc)).join(" · ")}</p>`:""}
     ${trips.length?`<ul class="list">${trips.map(x=>`<li><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))} · водителю ${uah(x.driverPay)}</small></div><span class="li-amt num">${uah(x.price)}</span>${delBtn("trips",x.id)}</li>`).join("")}</ul>`:`<p class="empty">Ходок за этот период нет.</p>`}
   </section>
+  ${bon.length?`<section class="card"><div class="head"><h2>Поощрения · ${bon.length}</h2><span class="li-amt num">${uah(sum(bon,"driverPay"))}</span></div>${bonusList(bon,false)}</section>`:""}
   <section class="card">
     <div class="head"><h2>Заправки · ${fuel.length}</h2><span class="li-amt fuel num">${fmt1(sum(fuel,"liters"))} л</span></div>
     ${fuel.length?fuelTable(fuel,true,src):`<p class="empty">Заправок за этот период нет.</p>`}
@@ -562,7 +566,7 @@ function vOwnerDrv(){
 let selTruck=ls.get("selTruck")||"", selDriver=ls.get("selDriver")||"";
 function vOwnerTrips(){
   const trucks=D.trucks.filter(t=>t.active!==false).sort(byName),drivers=D.drivers.filter(d=>d.active!==false).sort(byName),routes=[...D.routes].sort(byName);
-  const list=D.trips.filter(x=>inMonth(x.date)).sort(byDate);
+  const list=D.trips.filter(x=>inMonth(x.date)&&!isBonus(x)).sort(byDate);
   const ready=trucks.length&&drivers.length;
   return`
   <section class="card">
@@ -581,28 +585,49 @@ function vOwnerTrips(){
   </section>`;
 }
 
+function bonusList(list,who){return`<ul class="list">${list.map(x=>`<li><div class="li-main"><b>Поощрение${x.note?": "+esc(x.note):""}</b><small>${fmtDate(x.date)}${who?" · "+esc(driverName(x.driverId)):""}${x.truckId?" · "+esc(truckName(x.truckId)):""}</small></div><span class="li-amt num">${uah(x.driverPay)}</span>${delBtn("trips",x.id)}</li>`).join("")}</ul>`}
 let fuelFilter="";
-const PLACES={station:"Заправка",garage:"Гараж"};
+const PLACES={garage:"Гараж",station:"Заправка"};
+const placeSeg=()=>`<div class="seg" role="radiogroup" aria-label="Где заправился">${Object.entries(PLACES).map(([k,v])=>`<button type="button" role="radio" aria-checked="${drvPlace===k}" data-place="${k}">${v}</button>`).join("")}</div>`;
 function fuelTable(list,showWho,src){
   const per={};intervals(src).forEach(x=>per[x.f.id]=x);
-  return`<div class="tscroll"><table class="ftab num"><thead><tr><th>Дата</th>${showWho?"<th>Машина</th>":""}<th>Литры</th><th>Расход</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${fmtDate(x.date)}<small>${PLACES[x.place]||"Заправка"}</small></td>${showWho?`<td>${esc(truckName(x.truckId))}<small>${esc(driverName(x.driverId))}</small></td>`:""}<td>${x.liters?fmt1(+x.liters):"—"}<small>${+x.odo?kmf(x.odo):""}</small></td><td>${per[x.id]?fmt1(per[x.id].l/per[x.id].km*100)+"<small>л/100 км</small>":"—"}</td><td>${delBtn("fuel",x.id)}</td></tr>`).join("")}</tbody></table></div>`;
+  return`<div class="tscroll"><table class="ftab num"><thead><tr><th>Дата</th>${showWho?"<th>Машина</th>":""}<th>Литры</th><th>Расход</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${fmtDate(x.date)}<small>${PLACES[x.place]||"Заправка"}</small></td>${showWho?`<td>${esc(truckName(x.truckId))}<small>${x.driverId?esc(driverName(x.driverId)):"хозяин"}</small></td>`:""}<td>${x.liters?fmt1(+x.liters):"—"}<small>${+x.odo?kmf(x.odo):""}</small></td><td>${per[x.id]?fmt1(per[x.id].l/per[x.id].km*100)+"<small>л/100 км</small>":"—"}</td><td>${delBtn("fuel",x.id)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function vOwnerFuel(){
   let list=D.fuel.filter(x=>inMonth(x.date)).sort(byDate);
   if(fuelFilter)list=list.filter(x=>x.truckId===fuelFilter||x.driverId===fuelFilter);
   const L=list.reduce((s,x)=>s+(+x.liters||0),0);
   const filt=[...D.trucks.sort(byName).map(t=>({id:t.id,name:"Машина: "+t.name})),...D.drivers.sort(byName).map(d=>({id:d.id,name:"Водитель: "+d.name}))];
+  const trucks=D.trucks.filter(t=>t.active!==false).sort(byName),drivers=D.drivers.filter(d=>d.active!==false).sort(byName);
+  const t0=trucks.some(t=>t.id===selTruck)?selTruck:"";
   return`
+  <section class="card wide">
+    <h2>Записать заправку</h2>
+    ${trucks.length?`<form id="ownFuelForm">
+      <div class="row">
+        <label>Машина<select id="oTruck">${opts(trucks,t0,"— машина —")}</select></label>
+        <label>Кто заправлял<select id="oDriver">${opts(drivers,"","Хозяин")}</select></label>
+      </div>
+      ${placeSeg()}
+      <div class="row">
+        <label>Литры<input id="oL" required inputmode="decimal" placeholder="300"></label>
+        <label>Пробег (одометр)<input id="oOdo" inputmode="numeric" placeholder="${t0&&curOdo(t0)?Math.round(curOdo(t0)):"необязательно"}"></label>
+        <label>Дата<input type="date" id="oDate" value="${today()}"></label>
+      </div>
+      <button class="btn" type="submit">Записать заправку</button>
+    </form>`:`<p class="empty">Сначала добавьте машины во вкладке «Машины».</p>`}
+  </section>
   <section class="card wide">
     <div class="head"><h2>Заправки за ${MONTHS[ym.m].toLowerCase()}</h2><span class="li-amt fuel num">${fmt1(L)} л</span></div>
     <label>Показать<select id="fuelFilter">${opts(filt,fuelFilter,"Все машины и водители")}</select></label>
-    ${list.length?fuelTable(list,true):`<p class="empty">Заправок нет. Их вносят водители со своих телефонов.</p>`}
-    <p class="note">Заправки вносят водители вместе с пробегом. Из дохода они не вычитаются.</p>
+    ${list.length?fuelTable(list,true):`<p class="empty">Заправок за этот месяц нет.</p>`}
+    <p class="note">Заправки вносят водители со своих телефонов или хозяин здесь. Из дохода они не вычитаются.</p>
   </section>`;
 }
 
 function vOwnerRepairs(){
   const trucks=D.trucks.filter(t=>t.active!==false).sort(byName),svcs=[...D.services].sort(byName);
+  const drivers=D.drivers.filter(d=>d.active!==false).sort(byName),bon=D.trips.filter(x=>isBonus(x)&&inMonth(x.date)).sort(byDate);
   const list=D.repairs.filter(x=>inMonth(x.date)).sort(byDate);
   const t0=selTruck&&trucks.some(t=>t.id===selTruck)?selTruck:"";
   return`
@@ -622,6 +647,22 @@ function vOwnerRepairs(){
       <button class="btn" type="submit">Записать</button>
       <p class="note">Если пробег не указать, возьмётся текущий пробег машины по последней заправке. Отмеченное ТО начнёт новый отсчёт с этого пробега.</p>
     </form>`:`<p class="empty">Сначала добавьте машины в «Справочнике».</p>`}
+  </section>
+  <section class="card">
+    <h2>Поощрение водителю</h2>
+    ${drivers.length?`<form id="bonusForm">
+      <div class="row">
+        <label>Водитель<select id="bDriver">${opts(drivers,"","— водитель —")}</select></label>
+        <label>Сумма, грн<input id="bAmt" required inputmode="decimal" placeholder="500"></label>
+      </div>
+      <div class="row">
+        <label>За что<input id="bNote" autocomplete="off" placeholder="Помогал в ремонте Atego"></label>
+        <label>Дата<input type="date" id="bDate" value="${today()}"></label>
+      </div>
+      <button class="btn" type="submit">Записать поощрение</button>
+      <p class="note">Сумма прибавится к заработку водителя, он увидит её во вкладке «Мои ходки».</p>
+    </form>`:`<p class="empty">Сначала добавьте водителей в «Справочнике».</p>`}
+    ${bon.length?`<div class="head" style="margin-top:14px"><h2>Поощрения за ${MONTHS[ym.m].toLowerCase()}</h2><span class="li-amt num">${uah(bon.reduce((s,x)=>s+(+x.driverPay||0),0))}</span></div>${bonusList(bon,true)}`:""}
   </section>
   <section class="card">
     <div class="head"><h2>Ремонты за ${MONTHS[ym.m].toLowerCase()}</h2><span class="li-amt num">${uah(list.reduce((s,x)=>s+(+x.cost||0),0))}</span></div>
@@ -720,7 +761,7 @@ let pickTruck="";
 function curPick(){const ok=id=>id&&D.trucks.some(t=>t.id===id&&t.active!==false);
   if(ok(pickTruck))return pickTruck;if(ok(myTruckId()))return myTruckId();if(ok(ls.get("myTruck")))return ls.get("myTruck");
   const a=D.trucks.filter(t=>t.active!==false);return a.length===1?a[0].id:""}
-let drvPlace="station";
+let drvPlace="garage";
 function vDrvFuel(){
   const mine=myTruckId(),trucks=D.trucks.filter(t=>t.active!==false).sort((a,b)=>(b.id===mine)-(a.id===mine)||byName(a,b));
   const t0=curPick();
@@ -732,9 +773,7 @@ function vDrvFuel(){
     <form id="fuelForm">
       <span class="lbl">Машина</span>
       ${trucks.length?`<select id="fTruck" aria-label="Машина">${t0?"":`<option value="">— выберите машину —</option>`}${trucks.map(t=>`<option value="${esc(t.id)}"${t.id===t0?" selected":""}>${esc(t.name)}${t.id===mine?" — моя":""}${curOdo(t.id)?" · "+kmf(curOdo(t.id)):""}</option>`).join("")}</select>`:`<p class="empty">Машин пока нет. Хозяин добавит их у себя.</p>`}
-      <div class="seg" role="radiogroup" aria-label="Где заправился">
-        ${Object.entries(PLACES).map(([k,v])=>`<button type="button" role="radio" aria-checked="${drvPlace===k}" data-place="${k}">${v}</button>`).join("")}
-      </div>
+      ${placeSeg()}
       <div class="row">
         <label>Литры<input id="fL" required inputmode="decimal" placeholder="300"></label>
         <label>Пробег (одометр)<input id="fOdo" required inputmode="numeric" placeholder="${t0&&curOdo(t0)?Math.round(curOdo(t0)):"245300"}"></label>
@@ -774,11 +813,11 @@ function vDrvPallets(){
 }
 function vDrvTrips(){
   const list=D.trips.filter(x=>inMonth(x.date)).sort(byDate);
-  const pay=list.reduce((s,x)=>s+(+x.driverPay||0),0);
+  const pay=list.reduce((s,x)=>s+(+x.driverPay||0),0),n=list.filter(x=>!isBonus(x)).length;
   return`
   <section class="card wide narrow">
-    <div class="head"><h2>Мои ходки за ${MONTHS[ym.m].toLowerCase()} · ${list.length}</h2><span class="li-amt num">${uah(pay)}</span></div>
-    ${list.length?`<ul class="list">${list.map(x=>`<li><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))}</small></div><span class="li-amt num">${uah(x.driverPay)}</span></li>`).join("")}</ul>`:`<p class="empty">Ходок за этот месяц нет. Их записывает хозяин.</p>`}
+    <div class="head"><h2>Мои ходки за ${MONTHS[ym.m].toLowerCase()} · ${n}</h2><span class="li-amt num">${uah(pay)}</span></div>
+    ${list.length?`<ul class="list">${list.map(x=>isBonus(x)?`<li><div class="li-main"><b>Поощрение${x.note?": "+esc(x.note):""}</b><small>${fmtDate(x.date)}</small></div><span class="li-amt num good">+${uah(x.driverPay)}</span></li>`:`<li><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))}</small></div><span class="li-amt num">${uah(x.driverPay)}</span></li>`).join("")}</ul>`:`<p class="empty">Ходок за этот месяц нет. Их записывает хозяин.</p>`}
     <p class="note">Ходки записывает хозяин. Другие месяцы листайте стрелками вверху.</p>
   </section>`;
 }
@@ -817,6 +856,7 @@ view.addEventListener("change",e=>{
   const t=e.target;
   if(t.id==="tTruck"){selTruck=t.value;ls.set("selTruck",selTruck);render()}
   if(t.id==="tDriver"){selDriver=t.value;ls.set("selDriver",selDriver)}
+  if(t.id==="oTruck"){selTruck=t.value;ls.set("selTruck",selTruck);const o=$("oOdo");if(o)o.placeholder=curOdo(t.value)?Math.round(curOdo(t.value)):"необязательно"}
   if(t.id==="rTruck"){selTruck=t.value;ls.set("selTruck",selTruck);const o=$("rOdo");if(o)o.placeholder=curOdo(t.value)?Math.round(curOdo(t.value)):""}
   if(t.dataset.assign&&t.value){patch("drivers",t.value,{truckId:t.dataset.assign});toast(driverName(t.value)+" закреплён за "+truckName(t.dataset.assign));return}
   if(t.id==="fTruck"){pickTruck=t.value;ls.set("myTruck",t.value);const o=$("fOdo");const c=curOdo(t.value);if(o)o.placeholder=c?Math.round(c):"";return}
@@ -911,6 +951,23 @@ view.addEventListener("submit",e=>{
     if(services.length&&!(odo>0)){toast("Укажите пробег, от него пойдёт отсчёт ТО");return}
     put("repairs",{truckId,date,ym:ymOf(date),odo:odo||0,cost:cost>0?cost:0,what,services});bumpOdo(truckId,odo,date);
     clear("rOdo","rCost","rWhat");f.querySelectorAll('input[name="rSvc"]').forEach(x=>x.checked=false);toast("Ремонт записан");return;
+  }
+  if(f.id==="ownFuelForm"){
+    const truckId=val("oTruck"),driverId=val("oDriver"),liters=num(val("oL")),odo=num(val("oOdo")),date=val("oDate")||today();
+    if(!truckId){toast("Выберите машину");return}
+    if(!(liters>0)){toast("Укажите литры числом");return}
+    const cur=curOdo(truckId);
+    if(odo>0&&cur&&odo<cur&&!f.dataset.okLow){f.dataset.okLow="1";toast("Пробег меньше последнего ("+kmf(cur)+"). Проверьте и нажмите ещё раз");return}
+    delete f.dataset.okLow;
+    put("fuel",{driverId,truckId,liters,odo:odo>0?odo:0,date,ym:ymOf(date),place:drvPlace,byOwner:true});if(odo>0)bumpOdo(truckId,odo,date);
+    clear("oL","oOdo");toast("Заправка записана");return;
+  }
+  if(f.id==="bonusForm"){
+    const driverId=val("bDriver"),amount=num(val("bAmt")),note=val("bNote"),date=val("bDate")||today();
+    if(!driverId){toast("Выберите водителя");return}
+    if(!(amount>0)){toast("Укажите сумму числом");return}
+    put("trips",{kind:"bonus",date,ym:ymOf(date),driverId,truckId:"",routeName:"Поощрение",note,price:0,driverPay:amount});
+    clear("bAmt","bNote");toast("Поощрение записано: "+driverName(driverId)+", "+uah(amount));return;
   }
   if(f.id==="fuelForm"){
     const truckId=curPick(),liters=num(val("fL")),odo=num(val("fOdo")),date=val("fDate")||today();
