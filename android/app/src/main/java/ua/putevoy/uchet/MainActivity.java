@@ -1,7 +1,10 @@
 package ua.putevoy.uchet;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.ValueCallback;
@@ -13,7 +16,12 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+
+import org.json.JSONArray;
 
 /**
  * "Путевой учёт": shows the same index.html as the Telegram Mini App; records live in this WebView's localStorage.
@@ -35,6 +43,43 @@ public class MainActivity extends Activity {
             return new WebResourceResponse(mime, "utf-8", getAssets().open(name));
         } catch (IOException e) {
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
+        }
+    }
+
+    /** window.AndroidShare.share(title, '["data:image/jpeg;base64,…", …]') opens the system share sheet with the photos. */
+    private class Share {
+        @JavascriptInterface
+        public void share(String title, String json) {
+            try {
+                File dir = new File(getCacheDir(), "share");
+                File[] old = dir.listFiles();
+                if (old != null) for (File f : old) f.delete();
+                dir.mkdirs();
+                JSONArray a = new JSONArray(json);
+                ArrayList<Uri> uris = new ArrayList<>();
+                String base = title.replaceAll("[^\\p{L}\\p{N}]+", "_");
+                if (base.length() > 40) base = base.substring(0, 40);
+                for (int i = 0; i < a.length(); i++) {
+                    String d = a.getString(i);
+                    byte[] bytes = Base64.decode(d.substring(d.indexOf(',') + 1), Base64.DEFAULT);
+                    String name = base + (a.length() > 1 ? "_" + (i + 1) : "") + ".jpg";
+                    try (FileOutputStream o = new FileOutputStream(new File(dir, name))) { o.write(bytes); }
+                    uris.add(Uri.parse("content://" + getPackageName() + ".share/" + Uri.encode(name)));
+                }
+                if (uris.isEmpty()) return;
+                Intent send = new Intent(uris.size() > 1 ? Intent.ACTION_SEND_MULTIPLE : Intent.ACTION_SEND);
+                send.setType("image/jpeg");
+                if (uris.size() > 1) send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                else send.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+                send.putExtra(Intent.EXTRA_TEXT, title);
+                ClipData clip = ClipData.newRawUri(title, uris.get(0));
+                for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
+                send.setClipData(clip);
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            } catch (Exception e) {
+                runOnUiThread(() -> android.widget.Toast.makeText(MainActivity.this, "Не получилось поделиться: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show());
+            }
         }
     }
 
@@ -80,6 +125,7 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        web.addJavascriptInterface(new Share(), "AndroidShare");
         setContentView(web);
         if (state != null) web.restoreState(state);
         else web.loadUrl(BuildConfig.START_URL);
