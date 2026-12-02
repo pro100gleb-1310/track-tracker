@@ -116,6 +116,10 @@ select.mini{margin-top:6px;padding:6px 8px;font-size:13px;min-height:0;width:aut
 .chev{color:var(--muted);font-size:22px;line-height:1}
 .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0}
 .tm{display:block;font-size:12px;font-weight:400;color:var(--muted);line-height:1.3;letter-spacing:0}
+.wrapli{flex-wrap:wrap}
+.docs{flex-basis:100%;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;margin:4px 0 6px;background:var(--bg)}
+.docs ul.list li{padding:8px 0}
+.li-main .chips .pill{font-weight:500}
 .card.narrow{max-width:720px;width:100%;justify-self:center}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
 .seg button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:10px;background:transparent;color:var(--muted);cursor:pointer}
@@ -486,6 +490,46 @@ async function enter(u){
 async function logout(){stopAll();role=null;myDriver=null;user=null;ls.set("role",null);ls.set("driverId",null);ls.set("code",null);try{await signOut(auth)}catch(e){}drawNav();render();sync()}
 function revoked(){toast("Хозяин отключил этот код. Попросите новый");loginErr="Хозяин отключил этот код. Попросите новый";logout()}
 
+
+/* ---------- documents (truck / driver) with expiry dates ---------- */
+const DOC_WARN=30;
+const DOC_T=["Техпаспорт","Страховой полис (ОСЦПВ)","Техосмотр","Тахограф","Зелёная карта","КАСКО","Лицензия на перевозки","Карта водителя"];
+const DOC_D=["Водительское удостоверение","Медсправка","Санитарная книжка","Карта водителя (тахограф)","Загранпаспорт","Виза"];
+const daysTo=d=>{if(!d)return null;const a=new Date(d+"T00:00:00"),b=new Date(today()+"T00:00:00");return Math.round((a-b)/864e5)};
+function docState(x){const n=daysTo(x.until);return n==null?{state:"none",n}:n<0?{state:"over",n}:n<=DOC_WARN?{state:"soon",n}:{state:"ok",n}}
+const docLeft=st=>st.state==="none"?"бессрочно":st.n<0?"истёк "+(-st.n)+" "+plural(-st.n,"день","дня","дней")+" назад":st.n===0?"истекает сегодня":"осталось "+st.n+" "+plural(st.n,"день","дня","дней");
+function docChips(docs){docs=docs||[];if(!docs.length)return"";return`<div class="chips">${docs.map(x=>{const st=docState(x);return`<span class="pill ${st.state==="none"?"":st.state}" title="${esc(docLeft(st))}">${esc(x.name)}${x.until?" · до "+fmtDate(x.until):""}</span>`}).join("")}</div>`}
+let openDocs=null;
+function docsPanel(k,id,docs){
+  docs=[...(docs||[])].sort((a,b)=>(a.until||"9999").localeCompare(b.until||"9999"));const list=k==="t"?DOC_T:DOC_D;
+  return`<div class="docs">
+    ${docs.length?`<ul class="list">${docs.map(x=>{const st=docState(x);return`<li><div class="li-main"><b>${esc(x.name)}</b><small class="num">${x.num?"№ "+esc(x.num)+" · ":""}${x.until?"до "+fmtDate(x.until)+" · ":""}${docLeft(st)}</small></div>${st.state!=="none"?`<span class="pill ${st.state}">${st.state==="over"?"истёк":st.state==="soon"?"скоро":"в порядке"}</span>`:""}<button class="del" data-deldoc="${k}:${esc(id)}:${esc(x.id)}">Удалить</button></li>`}).join("")}</ul>`:`<p class="empty">Документов пока нет.</p>`}
+    <form class="docForm" data-k="${k}" data-id="${esc(id)}">
+      <div class="row">
+        <label>Документ<input name="dn" list="docs_${k}" required autocomplete="off" placeholder="${list[0]}"></label>
+        <label>Номер<input name="dnum" autocomplete="off" placeholder="необязательно"></label>
+        <label>Действует до<input name="du" type="date"></label>
+      </div>
+      <datalist id="docs_${k}">${list.map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
+      <button class="btn ghost" type="submit">Добавить документ</button>
+      <p class="note">Название можно выбрать из подсказок или написать своё. Если срока нет (например, техпаспорт), дату оставьте пустой. Напоминание появится в «Обзоре» за ${DOC_WARN} дней до конца срока.</p>
+    </form>
+  </div>`;
+}
+function docAlerts(){
+  const out=[];
+  D.trucks.filter(t=>t.active!==false).forEach(t=>(t.docs||[]).forEach(x=>{const st=docState(x);if(st.state==="over"||st.state==="soon")out.push({who:tk(t.id),x,st,go:"trucks"})}));
+  liveDrivers().filter(d=>d.active!==false).forEach(d=>(d.docs||[]).forEach(x=>{const st=docState(x);if(st.state==="over"||st.state==="soon")out.push({who:esc(d.name),x,st,go:"ref"})}));
+  return out.sort((a,b)=>a.st.n-b.st.n);
+}
+function docAlertCard(){
+  const a=docAlerts();if(!a.length)return"";
+  return`<section class="card alert${a.some(x=>x.st.state==="over")?" over":""}">
+    <div class="head"><h2>Документы</h2><span class="note">${a.length} ${plural(a.length,"напоминание","напоминания","напоминаний")}</span></div>
+    <ul class="list">${a.map(({who,x,st})=>`<li><div class="li-main"><b>${who}</b><small class="num">${esc(x.name)}${x.num?" № "+esc(x.num):""} · до ${fmtDate(x.until)}</small></div><span class="pill ${st.state} num">${st.n<0?"истёк":st.n===0?"сегодня":"через "+st.n+" дн."}</span></li>`).join("")}</ul>
+  </section>`;
+}
+
 /* ---------- owner views ---------- */
 function monthData(){
   const all=D.trips.filter(x=>inMonth(x.date)),trips=all.filter(x=>!isBonus(x)),bonus=all.filter(isBonus),fuel=D.fuel.filter(x=>inMonth(x.date)),rep=D.repairs.filter(x=>inMonth(x.date));
@@ -524,7 +568,7 @@ function vOwnerSum(){
       <div class="stat fuel"><small>Заправки · ${M.fuel.length} · не вычитаются из дохода</small><span class="v num">${fmt1(sum(M.fuel,"liters"))} л</span></div>
     </div>
   </section>
-  ${alertCard()}
+  ${docAlertCard()}${alertCard()}
   <section class="card">
     <h2>По машинам</h2>
     ${tRows.length?`<div class="tscroll"><table class="rtab num"><thead><tr><th>Машина</th><th>Ходки</th><th>Доход</th><th>Расход</th></tr></thead><tbody>${tRows.map(x=>`<tr><td>${tk(x.id)}</td><td>${x.n}</td><td>${uah(x.inc)}</td><td>${r(x.ivL,x.km)}<small>${x.km?kmf(x.km)+" · ":""}${fmt1(x.lAll)} л</small></td></tr>`).join("")}</tbody></table></div>`:`<p class="empty">За этот месяц записей нет.</p>`}
@@ -740,10 +784,10 @@ function vOwnerTrucks(){
     <h2>Машины (${trucks.filter(t=>t.active!==false).length})</h2>
     ${trucks.length?`<ul class="list">${trucks.map(t=>{const on=liveDrivers().filter(d=>d.truckId===t.id&&d.active!==false).sort(byName),free=drivers.filter(d=>d.truckId!==t.id);
       if(editTruck===t.id)return`<li><form id="truckEdit" data-id="${esc(t.id)}" class="li-main"><div class="row"><label>Номер<input id="keName" value="${esc(t.name)}" required autocomplete="off"></label><label>Марка и модель<input id="keModel" value="${esc(t.model||"")}" autocomplete="off" placeholder="Mercedes Atego 1224"></label></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn" type="submit" style="width:auto;padding:10px 16px">Сохранить</button><button class="del" type="button" data-canceledit>Отмена</button></div></form></li>`;
-      return`<li class="tli ${t.active===false?"off-li":""}"><div class="li-main"><b>${tk(t.id)}</b><small class="num">${curOdo(t.id)?kmf(curOdo(t.id)):"пробег неизвестен"}${t.active===false?" · списана":""}</small>
+      return`<li class="tli wrapli ${t.active===false?"off-li":""}"><div class="li-main"><b>${tk(t.id)}</b><small class="num">${curOdo(t.id)?kmf(curOdo(t.id)):"пробег неизвестен"}${t.active===false?" · списана":""}</small>${docChips(t.docs)}
         ${t.active!==false?`<div class="chips">${on.map(d=>`<span class="chip">${esc(d.name)}<button type="button" data-unassign="${esc(d.id)}" aria-label="Открепить ${esc(d.name)}">×</button></span>`).join("")}
         ${free.length?`<select class="mini" data-assign="${esc(t.id)}" aria-label="Закрепить водителя">${opts(free.map(d=>({id:d.id,name:d.name+(d.truckId?" (сейчас "+truckName(d.truckId)+")":"")})),"","+ закрепить водителя")}</select>`:""}</div>`:""}</div>
-        <div class="acts"><button class="del" data-edittruck="${esc(t.id)}">Изменить</button><button class="del" data-truckoff="${esc(t.id)}">${t.active===false?"Вернуть":"Списать"}</button></div></li>`}).join("")}</ul>`:`<p class="empty">Машин пока нет.</p>`}
+        <div class="acts"><button class="del" data-docs="t:${esc(t.id)}" aria-expanded="${openDocs==="t:"+t.id}">Документы${(t.docs||[]).length?" ("+t.docs.length+")":""}</button><button class="del" data-edittruck="${esc(t.id)}">Изменить</button><button class="del" data-truckoff="${esc(t.id)}">${t.active===false?"Вернуть":"Списать"}</button></div>${openDocs==="t:"+t.id?docsPanel("t",t.id,t.docs):""}</li>`}).join("")}</ul>`:`<p class="empty">Машин пока нет.</p>`}
     <p class="note">Закреплённая машина у водителя стоит первой и уже выбрана при заправке, но он может выбрать другую. За одной машиной можно закрепить несколько водителей, у водителя закреплена одна машина.</p>
   </section>`;
 }
@@ -758,8 +802,8 @@ function vOwnerRef(){
       </div>
       <button class="btn" type="submit">Добавить водителя</button>
     </form>
-    ${drivers.length?`<ul class="list">${drivers.map(d=>editDrv===d.id?`<li><form id="drvEdit" data-id="${esc(d.id)}" class="li-main" style="display:flex;gap:8px;align-items:center"><input id="deName" value="${esc(d.name)}" required autocomplete="off" aria-label="Имя водителя"><button class="btn" type="submit" style="width:auto;padding:10px 16px">Сохранить</button><button class="del" type="button" data-canceledit>Отмена</button></form></li>`:`<li class="${d.active===false?"off-li":""}"><div class="li-main"><b>${esc(d.name)}</b>${d.active===false?'<small>отключён</small>':""}${d.active!==false?`<span class="code num">${esc(d.code)}</span>`:""}${d.truckId?`<small>машина: ${esc(truckName(d.truckId))}</small>`:""}</div>
-      <div class="acts"><button class="del" data-editdrv="${esc(d.id)}">Изменить</button>${d.active!==false?`<button class="del" data-newcode="${esc(d.id)}">Новый код</button><button class="del" data-toggle="${esc(d.id)}">Отключить</button>`:`<button class="del" data-toggle="${esc(d.id)}">Включить</button>`}<button class="del" data-deldrv="${esc(d.id)}">Удалить</button></div></li>`).join("")}</ul>`:""}
+    ${drivers.length?`<ul class="list">${drivers.map(d=>editDrv===d.id?`<li><form id="drvEdit" data-id="${esc(d.id)}" class="li-main" style="display:flex;gap:8px;align-items:center"><input id="deName" value="${esc(d.name)}" required autocomplete="off" aria-label="Имя водителя"><button class="btn" type="submit" style="width:auto;padding:10px 16px">Сохранить</button><button class="del" type="button" data-canceledit>Отмена</button></form></li>`:`<li class="wrapli ${d.active===false?"off-li":""}"><div class="li-main"><b>${esc(d.name)}</b>${d.active===false?'<small>отключён</small>':""}${d.active!==false?`<span class="code num">${esc(d.code)}</span>`:""}${d.truckId?`<small>машина: ${esc(truckName(d.truckId))}</small>`:""}${docChips(d.docs)}</div>
+      <div class="acts"><button class="del" data-docs="d:${esc(d.id)}" aria-expanded="${openDocs==="d:"+d.id}">Документы${(d.docs||[]).length?" ("+d.docs.length+")":""}</button><button class="del" data-editdrv="${esc(d.id)}">Изменить</button>${d.active!==false?`<button class="del" data-newcode="${esc(d.id)}">Новый код</button><button class="del" data-toggle="${esc(d.id)}">Отключить</button>`:`<button class="del" data-toggle="${esc(d.id)}">Включить</button>`}<button class="del" data-deldrv="${esc(d.id)}">Удалить</button></div>${openDocs==="d:"+d.id?docsPanel("d",d.id,d.docs):""}</li>`).join("")}</ul>`:""}
     <p class="note">Код водитель вводит один раз в приложении на своём телефоне. «Новый код», «Отключить» или «Удалить» сразу закрывают доступ старому телефону. Ходки и заправки удалённого водителя остаются в истории. Закрепить машину за водителем можно во вкладке «Машины».</p>
   </section>
   <section class="card">
@@ -931,6 +975,12 @@ view.addEventListener("click",async e=>{
     if(cardDrv===d.id){cardDrv="";ls.set("cardDrv",null)}
     toast(d.name+" удалён");return;
   }
+  if(b=q("[data-docs]")){openDocs=openDocs===b.dataset.docs?null:b.dataset.docs;render();return}
+  if(b=q("[data-deldoc]")){
+    if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Точно?";setTimeout(()=>{if(b.isConnected){b.classList.remove("armed");b.textContent="Удалить"}},3000);return}
+    const [k,id,did]=b.dataset.deldoc.split(":"),col=k==="t"?"trucks":"drivers",o=D[col].find(x=>x.id===id);if(!o)return;
+    patch(col,id,{docs:(o.docs||[]).filter(x=>x.id!==did)});toast("Документ удалён");return;
+  }
   if(b=q("[data-fueltruck]")){fuelTruck=b.dataset.fueltruck;render();window.scrollTo(0,0);return}
   if(q("[data-fuelback]")){fuelTruck="";render();return}
   if(b=q("[data-newcode]")){
@@ -962,13 +1012,19 @@ view.addEventListener("submit",e=>{
     const w=writeBatch(db);w.set(doc(db,"drivers",id),{name,code,active:true,truckId:"",createdAt:Date.now()});w.set(doc(db,"codes",code),{driverId:id});track(w.commit());
     clear("dName","dRate");toast("Водитель добавлен. Код: "+code);return;
   }
+  if(f.classList.contains("docForm")){
+    const col=f.dataset.k==="t"?"trucks":"drivers",o=D[col].find(x=>x.id===f.dataset.id);if(!o)return;
+    const name=f.dn.value.trim(),num=f.dnum.value.trim(),until=f.du.value;if(!name){toast("Укажите документ");return}
+    const id=doc(collection(db,"x")).id;
+    patch(col,o.id,{docs:[...(o.docs||[]),{id,name,num,until}]});f.reset();toast("Документ добавлен"+(until?" · до "+fmtDate(until):""));return;
+  }
   if(f.id==="drvEdit"){
     const name=val("deName");if(!name){toast("Укажите имя");return}
     patch("drivers",f.dataset.id,{name});editDrv=null;toast("Сохранено");render();return;
   }
   if(f.id==="truckForm"){
     const name=val("kName"),model=val("kModel"),o=num(val("kOdo"));if(!name){toast("Укажите номер");return}
-    const id=put("trucks",{name,model,active:true});if(o>0)track(setDoc(doc(db,"odo",id),{odo:o,date:today(),at:Date.now()}));
+    const id=put("trucks",{name,model,active:true});openDocs="t:"+id;if(o>0)track(setDoc(doc(db,"odo",id),{odo:o,date:today(),at:Date.now()}));
     const dr=val("kDriver");if(dr)patch("drivers",dr,{truckId:id});
     clear("kName","kModel","kOdo");toast("Машина добавлена");return;
   }
