@@ -69,6 +69,7 @@ input{font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1p
 input:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 14px;background:var(--accent);color:var(--accent-ink);cursor:pointer}
 .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--fg);font-weight:500}
+.btn.back{width:auto;padding:8px 14px;margin-bottom:12px}
 .btn:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
 ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 ul.list li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
@@ -293,7 +294,7 @@ function monthListeners(){
   }
 }
 /* Driver card: all trips and fuel of one driver for a chosen period (ym "in" takes at most 30 months per query). */
-let cardDrv=ls.get("cardDrv")||"",cardPer=ls.get("cardPer")||"m",cardFrom=ls.get("cardFrom")||"",cardTo=ls.get("cardTo")||"";
+let drvOpen=ls.get("drvOpen")==="1",cardDrv=ls.get("cardDrv")||"",cardPer=ls.get("cardPer")||"m",cardFrom=ls.get("cardFrom")||"",cardTo=ls.get("cardTo")||"";
 function cardRange(){
   const t=today(),y=+t.slice(0,4),m=+t.slice(5,7)-1,first=(y,m)=>{const d=new Date(y,m,1);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-01"};
   const last=(y,m)=>{const d=new Date(y,m+1,0);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())};
@@ -637,10 +638,27 @@ function vOwnerSum(){
 }
 
 const PERIODS=[{id:"m",name:"Этот месяц"},{id:"pm",name:"Прошлый месяц"},{id:"3m",name:"Последние 3 месяца"},{id:"y",name:"С начала года"},{id:"c",name:"Свой период"}];
+function monthLine(id){const l=D.trips.filter(x=>x.driverId===id&&inMonth(x.date)),n=l.filter(x=>!isBonus(x)).length,p=l.reduce((s,x)=>s+(+x.driverPay||0),0);
+  return`<small class="num">этот месяц: ${n} ${plural(n,"ходка","ходки","ходок")} · заработок ${uah(p)}</small>`}
+function vDrvList(){
+  const drivers=liveDrivers().sort((a,b)=>(a.active===false)-(b.active===false)||byName(a,b));
+  return`
+  <section class="card wide">
+    <h2>Водители (${drivers.filter(d=>d.active!==false).length})</h2>
+    <form id="drvForm">
+      <div class="row">
+        <label>Имя<input id="dName" required autocomplete="off" placeholder="Петренко Іван"></label>
+      </div>
+      <button class="btn" type="submit">Добавить водителя</button>
+    </form>
+    ${drivers.length?`<ul class="list">${drivers.map(d=>editDrv===d.id?`<li><form id="drvEdit" data-id="${esc(d.id)}" class="li-main" style="display:flex;gap:8px;align-items:center"><input id="deName" value="${esc(d.name)}" required autocomplete="off" aria-label="Имя водителя"><button class="btn" type="submit" style="width:auto;padding:10px 16px">Сохранить</button><button class="del" type="button" data-canceledit>Отмена</button></form></li>`:`<li class="wrapli ${d.active===false?"off-li":""}"><div class="li-main"><b><button class="lnk" data-showdrv="${esc(d.id)}">${esc(d.name)}</button></b>${monthLine(d.id)}${d.active===false?'<small>отключён</small>':""}${d.active!==false?`<span class="code num">${esc(d.code)}</span>`:""}${d.truckId?`<small>машина: ${esc(truckName(d.truckId))}</small>`:""}${docChips(d.docs)}</div>
+      <div class="acts"><button class="del" data-docs="d:${esc(d.id)}" aria-expanded="${openDocs==="d:"+d.id}">Документы${(d.docs||[]).length?" ("+d.docs.length+")":""}</button><button class="del" data-editdrv="${esc(d.id)}">Изменить</button>${d.active!==false?`<button class="del" data-newcode="${esc(d.id)}">Новый код</button><button class="del" data-toggle="${esc(d.id)}">Отключить</button>`:`<button class="del" data-toggle="${esc(d.id)}">Включить</button>`}<button class="del" data-deldrv="${esc(d.id)}">Удалить</button></div>${openDocs==="d:"+d.id?docsPanel("d",d.id,d.docs):""}</li>`).join("")}</ul>`:""}
+    <p class="note">Код водитель вводит один раз в приложении на своём телефоне. «Новый код», «Отключить» или «Удалить» сразу закрывают доступ старому телефону. Ходки и заправки удалённого водителя остаются в истории. Нажмите на имя водителя, чтобы открыть его сводку: ходки, заправки и заработок за выбранный период. Закрепить машину за водителем можно во вкладке «Машины».</p>
+  </section>`;
+}
 function vOwnerDrv(){
   const drivers=liveDrivers().sort(byName);
-  if(!drivers.length)return`<section class="card wide"><h2>Водители</h2><p class="empty">Водителей пока нет. Добавьте их в «Справочнике».</p></section>`;
-  if(!drivers.some(d=>d.id===cardDrv)){cardDrv=drivers[0].id;ls.set("cardDrv",cardDrv);drvListeners()}
+  if(!drvOpen||!drivers.some(d=>d.id===cardDrv))return vDrvList();
   const [a,b]=cardRange(),inR=x=>x.date>=a&&x.date<=b;
   const allT=cardKeys("dvt").flatMap(k=>D[k]).filter(inR).sort(byDate),trips=allT.filter(x=>!isBonus(x)),bon=allT.filter(isBonus),fuel=cardKeys("dvf").flatMap(k=>D[k]).filter(inR).sort(byDate);
   const seen=new Set(),src=[...fuel,...D.fuel].filter(x=>!seen.has(x.id)&&seen.add(x.id));
@@ -650,8 +668,8 @@ function vOwnerDrv(){
   const d=drivers.find(x=>x.id===cardDrv);
   return`
   <section class="card wide">
+    <button class="btn ghost back" data-drvback>← Все водители</button>
     <div class="row">
-      <label>Водитель<select id="cardDrv">${opts(drivers.map(x=>({id:x.id,name:x.name+(x.active===false?" (отключён)":"")})),cardDrv)}</select></label>
       <label>Период<select id="cardPer">${opts(PERIODS,cardPer)}</select></label>
       ${cardPer==="c"?`<label>С<input type="date" id="cardFrom" value="${a}"></label><label>По<input type="date" id="cardTo" value="${b}"></label>`:""}
     </div>
@@ -688,7 +706,7 @@ function vOwnerTrips(){
       <label>Дата<input type="date" id="tripDate" value="${today()}"></label>
     </div>
     ${routes.length?`<div class="routes">${routes.map(r=>{const p=selTruck?rp(r,selTruck):null;return`<button class="rbtn" data-route="${esc(r.id)}"${selTruck&&!p?" disabled style=\"opacity:.5\"":""}><b>${esc(r.name)}</b><span class="num">${!selTruck?"выберите машину":p?uah(p.price)+" · водителю "+uah(p.pay):"нет цены для этой машины"}</span></button>`}).join("")}</div>`:`<p class="empty">Маршрутов нет. Добавьте их в «Справочнике».</p>`}`
-    :`<p class="empty">Сначала добавьте в «Справочнике» машины и водителей.</p>`}
+    :`<p class="empty">Сначала добавьте машины во вкладке «Машины», маршруты в «Справочнике» и водителей во вкладке «Водители».</p>`}
   </section>
   <section class="card">
     <div class="head"><h2>Ходки за ${MONTHS[ym.m].toLowerCase()} · ${list.length}</h2><span class="li-amt num">${uah(list.reduce((s,x)=>s+(+x.price||0),0))}</span></div>
@@ -776,7 +794,7 @@ function vOwnerRepairs(){
       ${svcs.length?`<div><span class="lbl">Отметить выполненное ТО</span><div class="chips" style="margin-top:6px">${svcs.map(s=>`<label><input type="checkbox" name="rSvc" value="${esc(s.id)}">${esc(s.name)}</label>`).join("")}</div></div>`:""}
       <button class="btn" type="submit">Записать</button>
       <p class="note">Если пробег не указать, возьмётся текущий пробег машины по последней заправке. Отмеченное ТО начнёт новый отсчёт с этого пробега.</p>
-    </form>`:`<p class="empty">Сначала добавьте машины в «Справочнике».</p>`}
+    </form>`:`<p class="empty">Сначала добавьте машины во вкладке «Машины».</p>`}
   </section>
   <section class="card">
     <h2>Поощрение водителю</h2>
@@ -791,7 +809,7 @@ function vOwnerRepairs(){
       </div>
       <button class="btn" type="submit">Записать поощрение</button>
       <p class="note">Сумма прибавится к заработку водителя, он увидит её во вкладке «Мои ходки».</p>
-    </form>`:`<p class="empty">Сначала добавьте водителей в «Справочнике».</p>`}
+    </form>`:`<p class="empty">Сначала добавьте водителей во вкладке «Водители».</p>`}
     ${bon.length?`<div class="head" style="margin-top:14px"><h2>Поощрения за ${MONTHS[ym.m].toLowerCase()}</h2><span class="li-amt num">${uah(bon.reduce((s,x)=>s+(+x.driverPay||0),0))}</span></div>${bonusList(bon,true)}`:""}
   </section>
   <section class="card">
@@ -850,18 +868,6 @@ function vOwnerTrucks(){
 function vOwnerRef(){
   const trucks=[...D.trucks].sort(byName),drivers=liveDrivers().sort(byName),routes=[...D.routes].sort(byName),svcs=[...D.services].sort(byName);
   return`
-  <section class="card">
-    <h2>Водители (${drivers.filter(d=>d.active!==false).length})</h2>
-    <form id="drvForm">
-      <div class="row">
-        <label>Имя<input id="dName" required autocomplete="off" placeholder="Петренко Іван"></label>
-      </div>
-      <button class="btn" type="submit">Добавить водителя</button>
-    </form>
-    ${drivers.length?`<ul class="list">${drivers.map(d=>editDrv===d.id?`<li><form id="drvEdit" data-id="${esc(d.id)}" class="li-main" style="display:flex;gap:8px;align-items:center"><input id="deName" value="${esc(d.name)}" required autocomplete="off" aria-label="Имя водителя"><button class="btn" type="submit" style="width:auto;padding:10px 16px">Сохранить</button><button class="del" type="button" data-canceledit>Отмена</button></form></li>`:`<li class="wrapli ${d.active===false?"off-li":""}"><div class="li-main"><b>${esc(d.name)}</b>${d.active===false?'<small>отключён</small>':""}${d.active!==false?`<span class="code num">${esc(d.code)}</span>`:""}${d.truckId?`<small>машина: ${esc(truckName(d.truckId))}</small>`:""}${docChips(d.docs)}</div>
-      <div class="acts"><button class="del" data-docs="d:${esc(d.id)}" aria-expanded="${openDocs==="d:"+d.id}">Документы${(d.docs||[]).length?" ("+d.docs.length+")":""}</button><button class="del" data-editdrv="${esc(d.id)}">Изменить</button>${d.active!==false?`<button class="del" data-newcode="${esc(d.id)}">Новый код</button><button class="del" data-toggle="${esc(d.id)}">Отключить</button>`:`<button class="del" data-toggle="${esc(d.id)}">Включить</button>`}<button class="del" data-deldrv="${esc(d.id)}">Удалить</button></div>${openDocs==="d:"+d.id?docsPanel("d",d.id,d.docs):""}</li>`).join("")}</ul>`:""}
-    <p class="note">Код водитель вводит один раз в приложении на своём телефоне. «Новый код», «Отключить» или «Удалить» сразу закрывают доступ старому телефону. Ходки и заправки удалённого водителя остаются в истории. Закрепить машину за водителем можно во вкладке «Машины».</p>
-  </section>
   <section class="card">
     <h2>Маршруты (${routes.length})</h2>
     <form id="routeForm">${routeForm(trucks)}</form>
@@ -1007,7 +1013,9 @@ view.addEventListener("click",async e=>{
     try{await sendPasswordResetEmail(auth,em);toast("Письмо отправлено на "+em)}catch(err){loginErr=errText(err);render()}return}
   if(q("[data-logout]")){const x=q("[data-logout]");if(!x.classList.contains("armed")){x.classList.add("armed");x.textContent="Точно выйти?";return}logout();return}
   if(b=q("[data-place]")){drvPlace=b.dataset.place;document.querySelectorAll("[data-place]").forEach(x=>x.setAttribute("aria-checked",String(x===b)));return}
-  if(b=q("[data-opendrv]")){cardDrv=b.dataset.opendrv;ls.set("cardDrv",cardDrv);tab="drv";ls.set("tab."+role,tab);drvListeners();render();window.scrollTo(0,0);return}
+  if(b=q("[data-drvback]")){drvOpen=false;ls.set("drvOpen","0");render();window.scrollTo(0,0);return}
+  if(b=q("[data-showdrv]")){cardDrv=b.dataset.showdrv;ls.set("cardDrv",cardDrv);drvOpen=true;ls.set("drvOpen","1");drvListeners();render();window.scrollTo(0,0);return}
+  if(b=q("[data-opendrv]")){cardDrv=b.dataset.opendrv;ls.set("cardDrv",cardDrv);drvOpen=true;ls.set("drvOpen","1");tab="drv";ls.set("tab."+role,tab);drvListeners();render();window.scrollTo(0,0);return}
   if(b=q("[data-route]")){
     const r=D.routes.find(x=>x.id===b.dataset.route);if(!r)return;
     const truckId=val("tTruck"),driverId=val("tDriver"),date=val("tripDate")||today();
