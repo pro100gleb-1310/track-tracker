@@ -60,14 +60,19 @@ service cloud.firestore {
     match /docphotos/{id} { allow read, write: if isOwner(); }
     // Запас топлива на гараже: закупки и замеры (только хозяин).
     match /stock/{id} { allow read, write: if isOwner(); }
-    match /routes/{id}   { allow read, write: if isOwner(); }
+    // Маршруты: водитель читает, чтобы сам записать ходку из справочника своей машины.
+    match /routes/{id}   { allow read: if isOwner() || isDriver(); allow write: if isOwner(); }
     match /services/{id} { allow read, write: if isOwner(); }
     match /repairs/{id}  { allow read, write: if isOwner(); }
 
-    // Ходки вносит хозяин, водитель видит только свои.
+    // Ходки вносит хозяин. Водитель видит свои и может сам записать ходку: она ждёт подтверждения хозяина
+    // (status "pending"); пока не подтверждена, водитель может её удалить. Подтверждает и отклоняет только хозяин.
     match /trips/{id} {
       allow read: if isOwner() || ownsRecord();
-      allow write: if isOwner();
+      allow create: if isOwner() || (createsOwn() && request.resource.data.status == "pending"
+        && !("kind" in request.resource.data) && !("confirmedAt" in request.resource.data));
+      allow delete: if isOwner() || (ownsRecord() && resource.data.status == "pending");
+      allow update: if isOwner();
     }
     // Заправки и поддоны: водитель вносит свои, хозяин — любые.
     match /fuel/{id} {

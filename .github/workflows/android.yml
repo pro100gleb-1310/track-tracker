@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [main, claude/project-thread-0sc2m9]
+    branches: [main, claude/project-thread-0sc2m9, claude/project-thread-a2wczr]
     paths: [index.html, park/**, android/**, .github/workflows/android.yml]
   workflow_dispatch:
 
@@ -23,7 +23,7 @@ jobs:
           gradle-version: "8.9"
       - name: Build APK
         working-directory: android
-        run: gradle --no-daemon assembleRelease
+        run: gradle --no-daemon assembleRelease ${{ github.ref != 'refs/heads/main' && '-Pdev' || '' }}
       - name: Rename
         run: |
           cp android/app/build/outputs/apk/uchet/release/app-uchet-release.apk putevoy-uchet.apk
@@ -51,4 +51,17 @@ jobs:
           name: Автопарк для Android
           body: Скачайте avtopark.apk на телефон и откройте файл, чтобы установить или обновить приложение. Одно приложение для хозяина и водителей.
           files: avtopark.apk
+          make_latest: false
+      - name: Publish the test build of the fleet app to the "park-dev" pre-release
+        if: github.ref == 'refs/heads/claude/project-thread-a2wczr'
+        run: cp avtopark.apk avtopark-test.apk
+      - if: github.ref == 'refs/heads/claude/project-thread-a2wczr'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: park-dev
+          target_commitish: ${{ github.sha }}
+          name: Автопарк для Android — тестовая сборка
+          body: Сборка в разработке, для проверки. Ставится отдельным приложением «Автопарк тест» рядом с обычным «Автопарком» и работает с теми же данными. Выпущенная сборка — в релизе «park».
+          files: avtopark-test.apk
+          prerelease: true
           make_latest: false

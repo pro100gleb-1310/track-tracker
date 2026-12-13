@@ -2,7 +2,7 @@ name: Windows EXE
 
 on:
   push:
-    branches: [main, claude/project-thread-0sc2m9]
+    branches: [main, claude/project-thread-0sc2m9, claude/project-thread-a2wczr]
     paths: [park/**, desktop/**, .github/workflows/desktop.yml]
   workflow_dispatch:
 
@@ -39,4 +39,19 @@ jobs:
           name: Автопарк для Windows
           body: Скачайте avtopark.exe и запустите. Установка не нужна. Если Windows покажет «Система Windows защитила ваш компьютер», нажмите «Подробнее» → «Выполнить в любом случае».
           files: desktop/dist/avtopark.exe
+          make_latest: false
+      - name: Name the test build
+        if: github.ref == 'refs/heads/claude/project-thread-a2wczr'
+        shell: bash
+        run: cp desktop/dist/avtopark.exe desktop/dist/avtopark-test.exe
+      - name: Publish the test build to the "park-pc-dev" pre-release
+        if: github.ref == 'refs/heads/claude/project-thread-a2wczr'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: park-pc-dev
+          target_commitish: ${{ github.sha }}
+          name: Автопарк для Windows — тестовая сборка
+          body: Сборка в разработке, для проверки. Работает с теми же данными, что и обычная. Выпущенная сборка — в релизе «park-pc».
+          files: desktop/dist/avtopark-test.exe
+          prerelease: true
           make_latest: false

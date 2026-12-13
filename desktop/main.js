@@ -9,6 +9,8 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 if (!app.requestSingleInstanceLock()) app.quit();
+// Windows shows notifications (new trips from drivers) only for an app with its own id.
+app.setAppUserModelId("ua.putevoy.park.desktop");
 
 let win;
 function create() {
