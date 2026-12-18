@@ -1,9 +1,11 @@
-name: Android APK
+name: Путевой учёт APK (release)
 
+# Ветка release/putevoy-uchet — ранний «Путевой учёт» водителя, отдельно от Автопарка.
+# Каждая сборка выходит отдельным релизом с версией в названии.
 on:
   push:
-    branches: [main, claude/project-thread-0sc2m9]
-    paths: [index.html, park/**, android/**, .github/workflows/android.yml]
+    branches: [release/putevoy-uchet]
+    paths: [index.html, android/**, .github/workflows/android.yml]
   workflow_dispatch:
 
 permissions:
@@ -23,32 +25,14 @@ jobs:
           gradle-version: "8.9"
       - name: Build APK
         working-directory: android
-        run: gradle --no-daemon assembleRelease
+        run: gradle --no-daemon assembleUchetRelease
       - name: Rename
-        run: |
-          cp android/app/build/outputs/apk/uchet/release/app-uchet-release.apk putevoy-uchet.apk
-          cp android/app/build/outputs/apk/park/release/app-park-release.apk avtopark.apk
-      - uses: actions/upload-artifact@v4
+        run: cp android/app/build/outputs/apk/uchet/release/app-uchet-release.apk putevoy-uchet-1.${{ github.run_number }}.apk
+      - uses: softprops/action-gh-release@v2
         with:
-          name: apks
-          path: |
-            putevoy-uchet.apk
-            avtopark.apk
-      - name: Publish to the "android" release (a stable download link for the phone)
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: android
-          name: Путевой учёт для Android
-          body: Скачайте putevoy-uchet.apk на телефон и откройте файл, чтобы установить или обновить приложение.
-          files: putevoy-uchet.apk
-          make_latest: true
-      - name: Publish the fleet app to the "park" release
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: park
-          name: Автопарк для Android
-          body: Скачайте avtopark.apk на телефон и откройте файл, чтобы установить или обновить приложение. Одно приложение для хозяина и водителей.
-          files: avtopark.apk
+          tag_name: putevoy-uchet-v1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Путевой учёт 1.${{ github.run_number }}
+          body: Ранний «Путевой учёт» водителя (без раздела хозяина). Скачайте APK на телефон и откройте файл — встанет поверх старого, записи сохранятся.
+          files: putevoy-uchet-1.${{ github.run_number }}.apk
           make_latest: false

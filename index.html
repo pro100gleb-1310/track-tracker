@@ -330,7 +330,7 @@ function vFuel(){
   <section class="card">
     <div class="head"><h2>Заправки за ${MONTHS[ym.m].toLowerCase()}</h2><span class="li-amt fuel num">${fmt1(L)} л</span></div>
     ${mr?`<div class="stat"><small>Средний расход за месяц · ${Math.round(mr.km).toLocaleString("ru-RU")} км</small><span class="v num">${fmt1(mr.r)} л/100 км</span></div>`:""}
-    ${list.length?`<table class="ftab num"><thead><tr><th>Дата</th><th>Литры</th><th>Расход</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${fmtDate(x.date)}<small>${PLACES[x.place]||"Заправка"}</small></td><td>${x.liters?fmt1(+x.liters):"—"}</td><td>${per[x.id]?fmt1(per[x.id].r)+"<small>л/100 км</small>":"—"}</td><td>${delBtn("fuel",x.id)}</td></tr>`).join("")}</tbody></table>`:`<p class="empty">Заправок за этот месяц нет.</p>`}
+    ${list.length?`<table class="ftab num"><thead><tr><th>Дата</th><th>Литры</th><th>Расход</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${fmtDate(x.date)}<small>${PLACES[x.place]||"Заправка"}${+x.odo?" · "+Math.round(+x.odo).toLocaleString("ru-RU")+" км":""}</small></td><td>${x.liters?fmt1(+x.liters):"—"}</td><td>${per[x.id]?fmt1(per[x.id].r)+"<small>л/100 км</small>":"—"}</td><td>${delBtn("fuel",x.id)}</td></tr>`).join("")}</tbody></table>`:`<p class="empty">Заправок за этот месяц нет.</p>`}
   </section>`;
 }
 
