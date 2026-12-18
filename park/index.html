@@ -143,6 +143,7 @@ label.del{display:inline-flex;align-items:center;cursor:pointer}
 .ftab{width:100%;border-collapse:collapse;font-size:15px}
 .ftab th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:0 6px 6px 0}
 .ftab td{padding:9px 6px 9px 0;border-top:1px solid var(--line);vertical-align:middle;font-weight:600}
+.ftab td.nw{white-space:nowrap}
 .ftab td small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
 .ftab th:last-child,.ftab td:last-child{text-align:right;padding-right:0;width:1%}
 .km{font-size:15px;color:var(--muted);margin-top:4px}.km b{color:var(--fg)}
@@ -849,7 +850,7 @@ const PLACES={garage:"Гараж",station:"Заправка"};
 const placeSeg=()=>`<div class="seg" role="radiogroup" aria-label="Где заправился">${Object.entries(PLACES).map(([k,v])=>`<button type="button" role="radio" aria-checked="${drvPlace===k}" data-place="${k}">${v}</button>`).join("")}</div>`;
 function fuelTable(list,showWho,src){
   const per={};intervals(src).forEach(x=>per[x.f.id]=x);
-  return`<div class="tscroll"><table class="ftab num"><thead><tr><th>Дата</th>${showWho?"<th>Машина</th>":""}<th>Литры</th><th>Расход</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${fmtDate(x.date)}<small>${PLACES[x.place]||"Заправка"}</small></td>${showWho?`<td>${esc(truckName(x.truckId))}<small>${truckModel(x.truckId)?esc(truckModel(x.truckId))+" · ":""}${x.driverId?esc(driverName(x.driverId)):"хозяин"}</small></td>`:""}<td>${x.liters?fmt1(+x.liters):"—"}<small>${+x.odo?kmf(x.odo):""}</small></td><td>${per[x.id]?fmt1(per[x.id].l/per[x.id].km*100)+"<small>л/100 км</small>":"—"}</td><td>${delBtn("fuel",x.id)}</td></tr>`).join("")}</tbody></table></div>`;
+  return`<div class="tscroll"><table class="ftab num"><thead><tr><th>Дата</th>${showWho?"<th>Машина</th>":""}<th>Пробег, км</th><th>Литры</th><th>Расход</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${fmtDate(x.date)}<small>${PLACES[x.place]||"Заправка"}</small></td>${showWho?`<td>${esc(truckName(x.truckId))}<small>${truckModel(x.truckId)?esc(truckModel(x.truckId))+" · ":""}${x.driverId?esc(driverName(x.driverId)):"хозяин"}</small></td>`:""}<td class="nw">${+x.odo?Math.round(+x.odo).toLocaleString("ru-RU"):"—"}<small>${per[x.id]?"+"+kmf(per[x.id].km):""}</small></td><td>${x.liters?fmt1(+x.liters):"—"}</td><td>${per[x.id]?fmt1(per[x.id].l/per[x.id].km*100)+"<small>л/100 км</small>":"—"}</td><td>${delBtn("fuel",x.id)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 let fuelTruck="";
 function vOwnerFuel(){
