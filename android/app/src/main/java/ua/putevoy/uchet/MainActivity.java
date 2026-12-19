@@ -33,6 +33,29 @@ public class MainActivity extends Activity {
     private WebView web;
     private static final int PICK = 7;
     private ValueCallback<Uri[]> pickCb;
+    static final String EXTRA_OPEN = "open";
+    /** Tab to show after a tap on a notification; the page takes it once it knows who is signed in. */
+    private volatile String openTab;
+
+    /** window.AndroidNotify: notifications about trips (see TripNotify). Only in "Автопарк". */
+    private class Notify {
+        @JavascriptInterface
+        public void setup(String json) {
+            try { TripNotify.setup(getApplicationContext(), json); } catch (Exception ignored) { }
+            if (android.os.Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 8));
+        }
+        @JavascriptInterface
+        public void stop() { TripNotify.stop(getApplicationContext()); }
+        @JavascriptInterface
+        public String news(String json, boolean show) {
+            try { return TripNotify.process(getApplicationContext(), new JSONArray(json), show).toString(); }
+            catch (Exception e) { return "[]"; }
+        }
+        @JavascriptInterface
+        public String takeOpen() { String t = openTab; openTab = null; return t == null ? "" : t; }
+    }
 
     private WebResourceResponse asset(String path) {
         if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
@@ -126,9 +149,20 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new Share(), "AndroidShare");
+        if ("park".equals(BuildConfig.FLAVOR)) {
+            web.addJavascriptInterface(new Notify(), "AndroidNotify");
+            openTab = getIntent().getStringExtra(EXTRA_OPEN);
+        }
         setContentView(web);
         if (state != null) web.restoreState(state);
         else web.loadUrl(BuildConfig.START_URL);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String t = intent.getStringExtra(EXTRA_OPEN);
+        if (t != null && t.matches("[a-z]+")) web.evaluateJavascript("window.parkOpen&&parkOpen('" + t + "')", null);
     }
 
     @Override

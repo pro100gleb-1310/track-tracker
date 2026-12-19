@@ -25,6 +25,11 @@ android {
             resValue "string", "app_name", "Автопарк"
             // Served from assets under a real https origin so Firebase's offline cache (IndexedDB) works.
             buildConfigField "String", "START_URL", '"https://appassets.androidplatform.net/index.html"'
+            // Test build from the development branch (gradle -Pdev): a separate app next to the released one.
+            if (project.hasProperty("dev")) {
+                applicationIdSuffix ".dev"
+                resValue "string", "app_name", "Автопарк тест"
+            }
         }
     }
     buildFeatures { buildConfig true; resValues true }

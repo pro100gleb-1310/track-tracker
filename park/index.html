@@ -276,6 +276,40 @@ function track(p){inflight++;sync();p.catch(e=>{toast("Не сохранилос
 function put(col,data,id){const ref=id?doc(db,col,id):doc(collection(db,col));data.createdAt=data.createdAt||Date.now();track(setDoc(ref,data));return ref.id}
 function patch(col,id,data){track(updateDoc(doc(db,col,id),data))}
 function del(col,id){track(deleteDoc(doc(db,col,id)))}
+/* Notifications (no server needed, Firebase free plan).
+   To a driver: the owner keeps the last few events on the driver's own doc (drivers/{id}.tripNews);
+   to the owner: trips a driver entered wait with status "pending". On Android the app shows them while it runs
+   and checks again in the background every ~15 minutes; the PC app shows them while it is open. */
+function newsFor(driverId,title,text){
+  const d=D.drivers.find(x=>x.id===driverId);if(!d)return;
+  const at=Date.now();
+  patch("drivers",driverId,{tripNews:[{id:"n"+at,at,title,text},...(d.tripNews||[])].slice(0,10)});
+}
+const AN=window.AndroidNotify;
+function notifySetup(){
+  if(EMU||!role||!auth.currentUser)return;
+  if(AN){try{AN.setup(JSON.stringify({role,apiKey:CFG.apiKey,projectId:CFG.projectId,refreshToken:auth.currentUser.refreshToken,driverId:myDriver||""}))}catch(e){}return}
+  if(role==="owner"&&window.Notification&&Notification.permission==="default")try{Notification.requestPermission().catch(()=>{})}catch(e){}
+}
+/* Items that came while the app runs: a system notification when it is in the background, a toast when it is on screen. */
+function notifyItems(items){
+  const vis=document.visibilityState==="visible";let fresh=[];
+  if(AN){try{fresh=JSON.parse(AN.news(JSON.stringify(items),!vis)||"[]")}catch(e){}}
+  else{
+    const k="seen."+role,had=ls.get(k),seen=new Set(JSON.parse(had||"[]"));
+    if(had)fresh=items.filter(x=>!seen.has(x.id));
+    items.forEach(x=>seen.add(x.id));ls.set(k,JSON.stringify([...seen].slice(-300)));
+    if(!vis&&window.Notification&&Notification.permission==="granted")fresh.forEach(x=>{try{const n=new Notification(x.title,{body:x.text,tag:x.id});n.onclick=()=>{window.focus();window.parkOpen(role==="owner"?"trips":"mytrips")}}catch(e){}});
+  }
+  if(vis&&fresh.length)toast(fresh[0].title+": "+fresh[0].text+(fresh.length>1?" (ещё "+(fresh.length-1)+")":""));
+}
+function notifyNews(){
+  if(role==="driver"&&D.me[0])notifyItems(D.me[0].tripNews||[]);
+  if(role==="owner"&&loadedTrips)notifyItems(D.trips.filter(isPending).map(x=>({id:x.id,at:+x.createdAt||0,title:"Ходка от водителя",text:pendText(x)})));
+}
+let loadedTrips=false;
+const pendText=x=>(x.driverName||driverName(x.driverId))+": "+x.routeName+" · "+fmtDate(x.date)+" · "+(x.truckName||truckName(x.truckId));
+window.parkOpen=t=>{if(!role||!tabs().some(x=>x[0]===t))return;tab=t;openF=null;ls.set("tab."+role,tab);drawNav();render();window.scrollTo(0,0)};
 function bumpOdo(truckId,odo,date){if(!(odo>0)||!truckId)return;if(odo<=curOdo(truckId))return;track(setDoc(doc(db,"odo",truckId),{odo,date,at:Date.now()}))}
 
 function listen(key,q,single){
@@ -283,6 +317,8 @@ function listen(key,q,single){
   unsub[key]=onSnapshot(q,{includeMetadataChanges:true},snap=>{
     D[key]=single?(snap.exists()?[{id:snap.id,...snap.data()}]:[]):snap.docs.map(x=>({id:x.id,...x.data()}));
     pend[key]=snap.metadata.hasPendingWrites;sync();schedule();
+    if(key==="trips"&&!snap.metadata.fromCache)loadedTrips=true;
+    if(key==="me"||key==="trips")notifyNews();
     if(key==="me"&&!snap.metadata.fromCache){const m=D.me[0];if(!m||m.active===false||(ls.get("code")&&m.code!==ls.get("code")))revoked()}
   },err=>{
     console.warn("listen "+key+": "+err.code+" "+err.message);
@@ -385,7 +421,7 @@ function startListeners(){
     ["trucks","drivers","routes","services","repairs","odo","stock"].forEach(c=>listen(c,collection(db,c)));gFrom=null;
     drvListeners();
   }else{
-    listen("trucks",collection(db,"trucks"));listen("odo",collection(db,"odo"));
+    listen("trucks",collection(db,"trucks"));listen("odo",collection(db,"odo"));listen("routes",collection(db,"routes"));
     listen("me",doc(db,"drivers",myDriver),true);
   }
   monthListeners();
@@ -401,6 +437,10 @@ function rp(r,truckId){
   return null;
 }
 const isBonus=x=>x.kind==="bonus";
+/* Trips a driver entered wait for the owner: status "pending" → "ok" (counted) or "rejected". Owner's own trips have no status. */
+const isPending=x=>x.status==="pending";
+const counts=x=>!x.status||x.status==="ok";
+const stPill=x=>x.status==="pending"?'<span class="pill soon">Ожидает подтверждения</span>':x.status==="ok"?'<span class="pill ok">Подтверждено</span>':x.status==="rejected"?'<span class="pill over">Отклонено</span>':"";
 const truckName=id=>{const t=D.trucks.find(x=>x.id===id);return t?t.name:"—"};
 const truckModel=id=>{const t=D.trucks.find(x=>x.id===id);return t&&t.model||""};
 /* Truck as shown everywhere: plate number, and under it the make/model in small type. */
@@ -557,10 +597,12 @@ async function enter(u){
     if(!ok){await signOut(auth);loginErr="Эта почта не хозяин автопарка";role=null;render();return}
     role="owner";
   }
+  loadedTrips=false;notifySetup();
   tab=ls.get("tab."+role)||null;
+  if(AN&&AN.takeOpen){const o=AN.takeOpen();if(o)tab=o}
   startListeners();drawNav();render();sync();
 }
-async function logout(){stopAll();role=null;myDriver=null;user=null;ls.set("role",null);ls.set("driverId",null);ls.set("code",null);try{await signOut(auth)}catch(e){}drawNav();render();sync()}
+async function logout(){if(AN)try{AN.stop()}catch(e){}stopAll();role=null;myDriver=null;user=null;ls.set("role",null);ls.set("driverId",null);ls.set("code",null);try{await signOut(auth)}catch(e){}drawNav();render();sync()}
 function revoked(){toast("Хозяин отключил этот код. Попросите новый");loginErr="Хозяин отключил этот код. Попросите новый";logout()}
 
 
@@ -678,7 +720,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")closePhotos()});
 
 /* ---------- owner views ---------- */
 function monthData(){
-  const all=D.trips.filter(x=>inMonth(x.date)),trips=all.filter(x=>!isBonus(x)),bonus=all.filter(isBonus),fuel=D.fuel.filter(x=>inMonth(x.date)),rep=D.repairs.filter(x=>inMonth(x.date));
+  const all=D.trips.filter(x=>inMonth(x.date)&&counts(x)),trips=all.filter(x=>!isBonus(x)),bonus=all.filter(isBonus),fuel=D.fuel.filter(x=>inMonth(x.date)),rep=D.repairs.filter(x=>inMonth(x.date));
   const iv=intervals().filter(x=>inMonth(x.f.date));
   return{trips,bonus,fuel,rep,iv};
 }
@@ -719,7 +761,7 @@ function vOwnerSum(){
 }
 
 const PERIODS=[{id:"m",name:"Этот месяц"},{id:"pm",name:"Прошлый месяц"},{id:"3m",name:"Последние 3 месяца"},{id:"y",name:"С начала года"},{id:"c",name:"Свой период"}];
-function monthLine(id){const l=D.trips.filter(x=>x.driverId===id&&inMonth(x.date)),n=l.filter(x=>!isBonus(x)).length,p=l.reduce((s,x)=>s+(+x.driverPay||0),0);
+function monthLine(id){const l=D.trips.filter(x=>x.driverId===id&&inMonth(x.date)&&counts(x)),n=l.filter(x=>!isBonus(x)).length,p=l.reduce((s,x)=>s+(+x.driverPay||0),0);
   return`<small class="num">этот месяц: ${n} ${plural(n,"ходка","ходки","ходок")} · заработок ${uah(p)}</small>`}
 function vDrvList(){
   const drivers=liveDrivers().sort((a,b)=>(a.active===false)-(b.active===false)||byName(a,b));
@@ -741,7 +783,7 @@ function vOwnerDrv(){
   const drivers=liveDrivers().sort(byName);
   if(!drvOpen||!drivers.some(d=>d.id===cardDrv))return vDrvList();
   const [a,b]=cardRange(),inR=x=>x.date>=a&&x.date<=b;
-  const allT=cardKeys("dvt").flatMap(k=>D[k]).filter(inR).sort(byDate),trips=allT.filter(x=>!isBonus(x)),bon=allT.filter(isBonus),fuel=cardKeys("dvf").flatMap(k=>D[k]).filter(inR).sort(byDate);
+  const allT=cardKeys("dvt").flatMap(k=>D[k]).filter(x=>inR(x)&&counts(x)).sort(byDate),trips=allT.filter(x=>!isBonus(x)),bon=allT.filter(isBonus),fuel=cardKeys("dvf").flatMap(k=>D[k]).filter(inR).sort(byDate);
   const seen=new Set(),src=[...fuel,...D.fuel].filter(x=>!seen.has(x.id)&&seen.add(x.id));
   const iv=intervals(src).filter(x=>x.f.driverId===cardDrv&&inR(x.f));
   const sum=(l,k)=>l.reduce((s,x)=>s+(+x[k]||0),0),km=sum(iv,"km"),ivL=sum(iv,"l");
@@ -776,9 +818,16 @@ function vOwnerDrv(){
 let selTruck=ls.get("selTruck")||"", selDriver=ls.get("selDriver")||"";
 function vOwnerTrips(){
   const trucks=D.trucks.filter(t=>t.active!==false).sort(byName),drivers=liveDrivers().filter(d=>d.active!==false).sort(byName),routes=[...D.routes].sort(byName);
-  const list=D.trips.filter(x=>inMonth(x.date)&&!isBonus(x)).sort(byDate);
+  const list=D.trips.filter(x=>inMonth(x.date)&&!isBonus(x)).sort(byDate),ok=list.filter(counts);
+  const pend=D.trips.filter(isPending).sort(byDate);
   const ready=trucks.length&&drivers.length;
   return`
+  ${pend.length?`<section class="card wide alert">
+    <div class="head"><h2>Ждут подтверждения · ${pend.length}</h2><span class="note">водители записали сами</span></div>
+    <ul class="list">${pend.map(x=>`<li class="wrapli"><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(x.truckName||truckName(x.truckId))} · ${esc(x.driverName||driverName(x.driverId))} (${uah(x.driverPay)})</small></div><span class="li-amt num">${uah(x.price)}</span>
+      <div class="acts"><button class="btn" data-confirm="${esc(x.id)}" style="width:auto;padding:8px 14px">Подтвердить</button><button class="del" data-reject="${esc(x.id)}">Отклонить</button></div></li>`).join("")}</ul>
+    <p class="note">Подтверждённая ходка идёт в доход и в заработок водителя, водителю придёт уведомление.</p>
+  </section>`:""}
   <section class="card">
     <div class="head"><h2>Записать ходку</h2><span class="note">выберите машину и водителя, нажмите на маршрут</span></div>
     ${ready?`<div class="row">
@@ -790,8 +839,8 @@ function vOwnerTrips(){
     :`<p class="empty">Сначала добавьте машины во вкладке «Машины», маршруты в «Справочнике» и водителей во вкладке «Водители».</p>`}
   </section>
   <section class="card">
-    <div class="head"><h2>Ходки за ${MONTHS[ym.m].toLowerCase()} · ${list.length}</h2><span class="li-amt num">${uah(list.reduce((s,x)=>s+(+x.price||0),0))}</span></div>
-    ${list.length?`<ul class="list">${list.map(x=>`<li><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))} · ${esc(driverName(x.driverId))} (${uah(x.driverPay)})</small></div><span class="li-amt num">${uah(x.price)}</span>${delBtn("trips",x.id)}</li>`).join("")}</ul>`:`<p class="empty">Ходок за этот месяц нет.</p>`}
+    <div class="head"><h2>Ходки за ${MONTHS[ym.m].toLowerCase()} · ${ok.length}</h2><span class="li-amt num">${uah(ok.reduce((s,x)=>s+(+x.price||0),0))}</span></div>
+    ${list.length?`<ul class="list">${list.map(x=>`<li${x.status==="rejected"?' class="off-li"':""}><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))} · ${esc(driverName(x.driverId))} (${uah(x.driverPay)})</small>${x.status?`<div class="chips">${stPill(x)}</div>`:""}</div><span class="li-amt num">${uah(x.price)}</span>${delBtn("trips",x.id)}</li>`).join("")}</ul>`:`<p class="empty">Ходок за этот месяц нет.</p>`}
   </section>`;
 }
 
@@ -1021,14 +1070,28 @@ function vDrvPallets(){
     ${list.length?`<ul class="list">${list.map(x=>`<li><div class="li-main"><b class="num">${x.qty} шт.</b><small>${fmtDate(x.date)}${x.note?" · "+esc(x.note):""}</small></div><span class="li-amt num">${uah(x.amount)}</span>${delBtn("pallets",x.id)}</li>`).join("")}</ul>`:`<p class="empty">Записей за этот месяц нет.</p>`}
   </section>`;
 }
+let tripTruck="";
 function vDrvTrips(){
-  const list=D.trips.filter(x=>inMonth(x.date)).sort(byDate);
-  const pay=list.reduce((s,x)=>s+(+x.driverPay||0),0),n=list.filter(x=>!isBonus(x)).length;
+  const list=D.trips.filter(x=>inMonth(x.date)).sort(byDate),ok=list.filter(counts),pend=list.filter(isPending);
+  const pay=ok.reduce((s,x)=>s+(+x.driverPay||0),0),n=ok.filter(x=>!isBonus(x)).length;
+  const mine=myTruckId(),trucks=D.trucks.filter(t=>t.active!==false).sort((a,b)=>(b.id===mine)-(a.id===mine)||byName(a,b));
+  const ok1=id=>id&&trucks.some(t=>t.id===id),t0=ok1(tripTruck)?tripTruck:curPick();
+  const routes=t0?[...D.routes].filter(r=>rp(r,t0)).sort(byName):[];
+  const form=fold("drvTrip","Записать ходку",`
+      <span class="lbl">Машина</span>
+      ${trucks.length?`<select id="dtTruck" aria-label="Машина">${t0?"":`<option value="">— выберите машину —</option>`}${trucks.map(t=>`<option value="${esc(t.id)}"${t.id===t0?" selected":""}>${esc(t.name)}${t.model?" · "+esc(t.model):""}${t.id===mine?" — моя":""}</option>`).join("")}</select>`:`<p class="empty">Машин пока нет. Хозяин добавит их у себя.</p>`}
+      <label>Дата<input type="date" id="dtDate" value="${today()}"></label>
+      ${!t0?"":routes.length?`<div class="routes">${routes.map(r=>`<button class="rbtn" data-dtroute="${esc(r.id)}"><b>${esc(r.name)}</b><span class="num">вам ${uah(rp(r,t0).pay)}</span></button>`).join("")}</div>`:`<p class="empty">Для этой машины в справочнике хозяина нет маршрутов.</p>`}
+      <p class="note">Нажмите на маршрут. Ходка засчитается, когда хозяин её подтвердит.</p>`);
+  const li=x=>isBonus(x)?`<li><div class="li-main"><b>Поощрение${x.note?": "+esc(x.note):""}</b><small>${fmtDate(x.date)}</small></div><span class="li-amt num good">+${uah(x.driverPay)}</span></li>`
+    :`<li${x.status==="rejected"?' class="off-li"':""}><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))}</small>${x.status?`<div class="chips">${stPill(x)}</div>`:""}</div><span class="li-amt num">${uah(x.driverPay)}</span>${isPending(x)?delBtn("trips",x.id):""}</li>`;
   return`
+  ${addRow(["drvTrip","Записать ходку"])}${form}
   <section class="card wide narrow">
     <div class="head"><h2>Мои ходки за ${MONTHS[ym.m].toLowerCase()} · ${n}</h2><span class="li-amt num">${uah(pay)}</span></div>
-    ${list.length?`<ul class="list">${list.map(x=>isBonus(x)?`<li><div class="li-main"><b>Поощрение${x.note?": "+esc(x.note):""}</b><small>${fmtDate(x.date)}</small></div><span class="li-amt num good">+${uah(x.driverPay)}</span></li>`:`<li><div class="li-main"><b>${esc(x.routeName)}</b><small>${fmtDate(x.date)} · ${esc(truckName(x.truckId))}</small></div><span class="li-amt num">${uah(x.driverPay)}</span></li>`).join("")}</ul>`:`<p class="empty">Ходок за этот месяц нет. Их записывает хозяин.</p>`}
-    <p class="note">Ходки записывает хозяин. Другие месяцы листайте стрелками вверху.</p>
+    ${pend.length?`<p class="note num">Ждут подтверждения: ${pend.length} · ${uah(pend.reduce((s,x)=>s+(+x.driverPay||0),0))}, в сумму пока не входят.</p>`:""}
+    ${list.length?`<ul class="list">${list.map(li).join("")}</ul>`:`<p class="empty">Ходок за этот месяц нет.</p>`}
+    <p class="note">Другие месяцы листайте стрелками вверху.</p>
   </section>`;
 }
 function vDrvSet(){
@@ -1071,6 +1134,7 @@ view.addEventListener("change",e=>{
   if(t.id==="rTruck"){selTruck=t.value;ls.set("selTruck",selTruck);const o=$("rOdo");if(o)o.placeholder=curOdo(t.value)?Math.round(curOdo(t.value)):""}
   if(t.dataset.photo&&t.files&&t.files[0]){addPhoto(t.dataset.photo,t.files[0]);t.value="";return}
   if(t.dataset.assign&&t.value){patch("drivers",t.value,{truckId:t.dataset.assign});toast(driverName(t.value)+" закреплён за "+truckName(t.dataset.assign));return}
+  if(t.id==="dtTruck"){tripTruck=t.value;render();return}
   if(t.id==="fTruck"){pickTruck=t.value;ls.set("myTruck",t.value);const o=$("fOdo");const c=curOdo(t.value);if(o)o.placeholder=c?Math.round(c):"";return}
   if(t.id==="cardDrv"){cardDrv=t.value;ls.set("cardDrv",cardDrv);drvListeners();render()}
   if(t.id==="cardPer"){cardPer=t.value;ls.set("cardPer",cardPer);drvListeners();render()}
@@ -1089,12 +1153,35 @@ view.addEventListener("click",async e=>{
   if(b=q("[data-drvback]")){drvOpen=false;ls.set("drvOpen","0");render();window.scrollTo(0,0);return}
   if(b=q("[data-showdrv]")){cardDrv=b.dataset.showdrv;ls.set("cardDrv",cardDrv);drvOpen=true;ls.set("drvOpen","1");drvListeners();render();window.scrollTo(0,0);return}
   if(b=q("[data-opendrv]")){cardDrv=b.dataset.opendrv;ls.set("cardDrv",cardDrv);drvOpen=true;ls.set("drvOpen","1");tab="drv";ls.set("tab."+role,tab);drvListeners();render();window.scrollTo(0,0);return}
+  if(b=q("[data-dtroute]")){
+    const r=D.routes.find(x=>x.id===b.dataset.dtroute),truckId=val("dtTruck"),date=val("dtDate")||today();
+    if(!r||!truckId)return;const pr=rp(r,truckId);if(!pr)return;
+    put("trips",{date,ym:ymOf(date),truckId,driverId:myDriver,routeId:r.id,routeName:r.name,price:pr.price,driverPay:pr.pay,status:"pending",driverName:myName(),truckName:truckName(truckId)});
+    b.classList.add("flash");setTimeout(()=>b.classList.remove("flash"),400);
+    toast("Записано: "+r.name+", "+fmtDate(date)+". Ждёт подтверждения хозяина");closeF();return;
+  }
+  if(b=q("[data-confirm]")){
+    const x=D.trips.find(t=>t.id===b.dataset.confirm);if(!x)return;
+    const r=D.routes.find(t=>t.id===x.routeId),pr=r&&rp(r,x.truckId),upd={status:"ok",confirmedAt:Date.now()};
+    if(pr){upd.price=pr.price;upd.driverPay=pr.pay}
+    patch("trips",x.id,upd);
+    newsFor(x.driverId,"Ходка подтверждена",x.routeName+" · "+fmtDate(x.date)+" · вам "+uah(pr?pr.pay:x.driverPay));
+    toast("Подтверждено: "+x.routeName+" · "+(x.driverName||driverName(x.driverId)));return;
+  }
+  if(b=q("[data-reject]")){
+    if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Точно отклонить?";setTimeout(()=>{if(b.isConnected){b.classList.remove("armed");b.textContent="Отклонить"}},3000);return}
+    const x=D.trips.find(t=>t.id===b.dataset.reject);if(!x)return;
+    patch("trips",x.id,{status:"rejected",confirmedAt:Date.now()});
+    newsFor(x.driverId,"Ходка отклонена",x.routeName+" · "+fmtDate(x.date));
+    toast("Отклонено");return;
+  }
   if(b=q("[data-route]")){
     const r=D.routes.find(x=>x.id===b.dataset.route);if(!r)return;
     const truckId=val("tTruck"),driverId=val("tDriver"),date=val("tripDate")||today();
     if(!truckId||!driverId){toast("Выберите машину и водителя");return}
     const pr=rp(r,truckId);if(!pr){toast("Для этой машины у маршрута нет цены. Задайте её в «Справочнике»");return}
     put("trips",{date,ym:ymOf(date),truckId,driverId,routeId:r.id,routeName:r.name,price:pr.price,driverPay:pr.pay});
+    newsFor(driverId,"Новая ходка",r.name+" · "+fmtDate(date)+" · "+truckName(truckId)+" · вам "+uah(pr.pay));
     b.classList.add("flash");setTimeout(()=>b.classList.remove("flash"),400);
     toast("Записано: "+r.name+" · "+driverName(driverId)+", "+fmtDate(date));return;
   }
@@ -1223,6 +1310,7 @@ view.addEventListener("submit",e=>{
     if(!driverId){toast("Выберите водителя");return}
     if(!(amount>0)){toast("Укажите сумму числом");return}
     put("trips",{kind:"bonus",date,ym:ymOf(date),driverId,truckId:"",routeName:"Поощрение",note,price:0,driverPay:amount});
+    newsFor(driverId,"Поощрение",uah(amount)+(note?" · "+note:"")+" · "+fmtDate(date));
     clear("bAmt","bNote");toast("Поощрение записано: "+driverName(driverId)+", "+uah(amount));closeF();return;
   }
   if(f.id==="fuelForm"){
